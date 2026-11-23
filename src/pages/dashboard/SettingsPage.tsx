@@ -46,6 +46,8 @@ const SettingsPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [currentPw, setCurrentPw] = useState('');
+  // Read-only until the user clicks in, so the browser does not autofill or focus it on load.
+  const [currentPwUnlocked, setCurrentPwUnlocked] = useState(false);
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [pwLoading, setPwLoading] = useState(false);
@@ -309,6 +311,9 @@ const SettingsPage = () => {
           {/* Paging & Notifications */}
           <PagerNotificationSettings />
 
+          {/* Connected Oauth Applications */}
+          <OAuthConnectionsSettings />
+
           {/* Change Password */}
           <Paper
             elevation={0}
@@ -335,13 +340,29 @@ const SettingsPage = () => {
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mb: 2.5 }}>
                 <TextField
                   label="Current password"
-                  type={showCurrentPw ? 'text' : 'password'}
+                  // Plain text field masked with CSS, so password managers do not
+                  // detect, autofill or focus it.
+                  type="text"
                   size="small"
                   value={currentPw}
+                  autoComplete="off"
+                  autoFocus={false}
+                  name="settings-currentPw"
+                  onFocus={() => setCurrentPwUnlocked(true)}
                   onChange={(e) => setCurrentPw(e.target.value)}
                   fullWidth
                   slotProps={{
+                    htmlInput: {
+                      'data-1p-ignore': 'true',
+                      'data-lpignore': 'true',
+                      'data-bwignore': 'true',
+                      'data-form-type': 'other',
+                      autoCorrect: 'off',
+                      autoCapitalize: 'off',
+                      spellCheck: false,
+                    },
                     input: {
+                      readOnly: !currentPwUnlocked,
                       endAdornment: (
                         <InputAdornment position="end">
                           <IconButton
@@ -358,7 +379,7 @@ const SettingsPage = () => {
                     },
                   }}
                   sx={{
-                    '& .MuiInputBase-input': { fontSize: '0.85rem' },
+                    '& .MuiInputBase-input': { fontSize: '0.85rem', WebkitTextSecurity: showCurrentPw ? 'none' : 'disc' },
                     '& .MuiInputLabel-root': { fontSize: '0.85rem' },
                   }}
                 />
@@ -367,6 +388,9 @@ const SettingsPage = () => {
                   type={showNewPw ? 'text' : 'password'}
                   size="small"
                   value={newPw}
+                  autoComplete="new-password"
+                  autoFocus={false}
+                  name="settings-newPw"
                   onChange={(e) => setNewPw(e.target.value)}
                   fullWidth
                   helperText="More than 10 characters"
@@ -397,6 +421,9 @@ const SettingsPage = () => {
                   type={showConfirmPw ? 'text' : 'password'}
                   size="small"
                   value={confirmPw}
+                  autoComplete="new-password"
+                  autoFocus={false}
+                  name="settings-confirmPw"
                   onChange={(e) => setConfirmPw(e.target.value)}
                   fullWidth
                   error={confirmPw.length > 0 && newPw !== confirmPw}
@@ -458,11 +485,9 @@ const SettingsPage = () => {
               >
                 {pwLoading ? 'Updating...' : 'Update Password'}
               </Button>
-            </Paper>
+          </Paper>
 
-            <OAuthConnectionsSettings />
-
-            {isSupport && <DiagnosticsLogsCard />}
+          {isSupport && <DiagnosticsLogsCard />}
         </Box>
       )}
     </Box>

@@ -31,6 +31,7 @@ import {
   Block as BlockIcon,
   CheckCircleOutline as CheckCircleIcon,
   Close as CloseIcon,
+  PhoneIphone as MobileIcon,
   OpenInNew as ExploreIcon,
   Search as SearchIcon,
   Refresh as RefreshIcon,
@@ -40,7 +41,8 @@ import { API_CONFIG, getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { navigateToShuffleCore, isShuffleCoreUrl } from '@/lib/authHandoff';
 import { fetchWorkflowsCached, fetchOrgCached } from '../views/appsFetchCache';
 import { SegmentedControl } from './ui/segmented-control';
-import { useDrawerLayer } from '@/Shuffle-Core/drawerLayer';
+import { useDrawerLayer, useOverlayLayer } from '@/Shuffle-Core/drawerLayer';
+import { PagerNotificationSettings } from './notifications/PagerNotificationSettings';
 import { getDatastoreByCategory, DATASTORE_CATEGORIES } from '@/Shuffle-Core/datastore';
 import { useNavigate } from '@/lib/router-compat';
 import { normalizeStatus, statusConfig } from '@/config/incidentConfig';
@@ -83,6 +85,10 @@ export interface NotificationsDrawerProps {
   /** Optional execution context — pre-fills the search field. */
   executionId?: string;
   workflowId?: string;
+  /** Tab to open on. Defaults to workflows. */
+  initialScope?: 'workflows' | 'agents' | 'personal';
+  /** Notification to scroll to and highlight once the list loads. */
+  highlightId?: string;
   /** Drawer width in px. Defaults to 620. */
   width?: number;
   minWidth?: number;
@@ -218,6 +224,8 @@ const NotificationsDrawer = ({
   onClose,
   executionId,
   workflowId,
+  initialScope,
+  highlightId,
   width = 600,
   minWidth = 420,
   maxWidth = 900,
@@ -329,11 +337,11 @@ const NotificationsDrawer = ({
     if (!open) return;
     const initialQuery = executionId ? String(executionId) : '';
     setQuery(initialQuery);
-    setScope('workflows');
+    setScope(initialScope || 'workflows');
     // Hide read notifications by default — unless we are already searching
     // for something specific (e.g. an execution id), in which case show all.
-    setShowRead(initialQuery.length > 0);
-  }, [open, executionId]);
+    setShowRead(initialQuery.length > 0 || Boolean(highlightId));
+  }, [open, executionId, initialScope, highlightId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -384,22 +392,34 @@ const NotificationsDrawer = ({
 
   // Mark a single notification as read (Close) or disabled.
   const actOnNotification = useCallback(
-    async (id: string, disabled?: boolean) => {
+    async (id: string, disabled?: boolean, personal?: boolean) => {
       if (!id) return;
-      const qs = disabled === undefined ? '' : `?disabled=${disabled ? 'true' : 'false'}`;
+      const params = new URLSearchParams();
+      if (disabled !== undefined) params.set('disabled', disabled ? 'true' : 'false');
+      if (personal) params.set('personal', 'true');
+      const qs = params.toString() ? `?${params.toString()}` : '';
       // Optimistically update local state so the UI feels instant.
       const patch = (n: ExecutionNotification) =>
         n.id === id
           ? { ...n, read: disabled === undefined ? true : n.read, ...(disabled === undefined ? {} : { ignored: disabled }) }
           : n;
-      setItems((prev) => prev.map(patch));
-      setAgentItems((prev) => prev.map(patch));
-      setPersonalApiItems((prev) => prev.map(patch));
+      let snapshot: [ExecutionNotification[], ExecutionNotification[], ExecutionNotification[]] = [[], [], []];
+      setItems((prev) => { snapshot[0] = prev; return prev.map(patch); });
+      setAgentItems((prev) => { snapshot[1] = prev; return prev.map(patch); });
+      setPersonalApiItems((prev) => { snapshot[2] = prev; return prev.map(patch); });
       try {
-        await fetch(getApiUrl(`/api/v1/notifications/${id}/markasread${qs}`), {
+        const resp = await fetch(getApiUrl(`/api/v1/notifications/${id}/markasread${qs}`), {
           credentials: 'include',
           headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
         });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok || body?.success === false) {
+          setItems(snapshot[0]);
+          setAgentItems(snapshot[1]);
+          setPersonalApiItems(snapshot[2]);
+          toast.error(`Could not update the notification: ${body?.reason || `HTTP ${resp.status}`}`);
+          return;
+        }
         if (disabled === undefined) {
           toast.success('Notification marked as read');
         } else if (disabled) {
@@ -519,6 +539,8 @@ const NotificationsDrawer = ({
   const drawerMinWidth = `min(${minWidth}px, 100vw)`;
   const drawerMaxWidth = `min(${maxWidth}px, 100vw)`;
   const drawerZIndex = useDrawerLayer(open);
+  const [mobileSetupOpen, setMobileSetupOpen] = useState(false);
+  const mobileDialogZIndex = useOverlayLayer(mobileSetupOpen);
 
   return (
     <Drawer
@@ -563,14 +585,16 @@ const NotificationsDrawer = ({
         }}
       >
         {/* Header */}
-        <Box sx={{ px: { xs: 2, sm: 3 }, pt: { xs: 2, sm: 3 }, pb: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        <Box sx={{ px: { xs: 2, sm: 3 }, pt: { xs: 'calc(env(safe-area-inset-top, 0px) + 20px)', sm: 3 }, pb: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-            <Typography sx={{ flex: '1 1 auto', minWidth: 110, fontSize: '1.125rem', fontWeight: 600 }}>
+            <Typography sx={{ flex: '1 1 auto', minWidth: 0, fontSize: '1.125rem', fontWeight: 600 }}>
               Notifications
             </Typography>
             {workflowConfigLoading ? (
               <Box
                 sx={{
+                  order: { xs: 10, sm: 0 },
+                  flexBasis: { xs: '100%', sm: 'auto' },
                   minWidth: { xs: 0, sm: 200 },
                   maxWidth: '100%',
                   height: 32,
@@ -613,9 +637,10 @@ const NotificationsDrawer = ({
                     },
                   }}
                   sx={{
-                    minWidth: { xs: 140, sm: 200 },
-                    maxWidth: { xs: 190, sm: 260 },
-                    flex: { xs: '1 1 140px', sm: '0 0 auto' },
+                    order: { xs: 10, sm: 0 },
+                    minWidth: { xs: 0, sm: 200 },
+                    maxWidth: { xs: '100%', sm: 260 },
+                    flex: { xs: '1 1 100%', sm: '0 0 auto' },
                     '& .MuiOutlinedInput-root': {
                       height: 32,
                       borderRadius: '999px',
@@ -637,6 +662,17 @@ const NotificationsDrawer = ({
               </Tooltip>
             )}
 
+            <Tooltip title="Set up paging for notifications" arrow>
+              <IconButton
+                size="small"
+                aria-label="Set up paging for notifications"
+                onClick={() => setMobileSetupOpen(true)}
+                sx={{ color: 'hsl(var(--muted-foreground))' }}
+              >
+                <MobileIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+
             <Tooltip title="Refresh" arrow>
               <span>
                 <IconButton
@@ -650,7 +686,7 @@ const NotificationsDrawer = ({
               </span>
             </Tooltip>
 
-            <IconButton size="small" onClick={onClose} sx={{ color: 'hsl(var(--muted-foreground))' }}>
+            <IconButton size="small" aria-label="Close" onClick={onClose} sx={{ color: 'hsl(var(--muted-foreground))' }}>
               <CloseIcon fontSize="small" />
             </IconButton>
           </Box>
@@ -699,7 +735,7 @@ const NotificationsDrawer = ({
               ]}
             />
             <Tooltip title={showRead ? 'Hiding read notifications' : 'Showing all notifications'} arrow>
-              <span>
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
                 <Button
                   size="small"
                   onClick={() => setShowRead((v) => !v)}
@@ -718,7 +754,7 @@ const NotificationsDrawer = ({
                 >
                   {showRead ? 'Hide read' : 'Show read'}
                 </Button>
-              </span>
+              </Box>
             </Tooltip>
             <Tooltip title="Clear every notification" arrow>
               <span>
@@ -820,10 +856,17 @@ const NotificationsDrawer = ({
             {visible.map((n, i) => (
               <Box
                 key={n.id || `${i}`}
+                ref={highlightId && String(n.id) === highlightId ? (el: HTMLElement | null) => {
+                  if (el && el.dataset.scrolled !== '1') {
+                    el.dataset.scrolled = '1';
+                    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                  }
+                } : undefined}
                 sx={{
                   borderRadius: '14px',
                   p: 2,
-                  bgcolor: 'hsl(var(--muted) / 0.25)',
+                  bgcolor: highlightId && String(n.id) === highlightId ? 'hsl(var(--primary) / 0.12)' : 'hsl(var(--muted) / 0.25)',
+                  outline: highlightId && String(n.id) === highlightId ? '1px solid hsl(var(--primary))' : 'none',
                   transition: 'background-color 0.15s ease',
                   '&:hover': { bgcolor: 'hsl(var(--muted) / 0.45)' },
                 }}
@@ -1042,7 +1085,7 @@ const NotificationsDrawer = ({
                         <IconButton
                           size="small"
                           disabled={n.read === true}
-                          onClick={() => actOnNotification(n.id!)}
+                          onClick={() => actOnNotification(n.id!, undefined, scope === 'personal' || n.personal === true)}
                           sx={{
                             color: 'hsl(var(--muted-foreground))',
                             '&:hover': { color: 'hsl(var(--primary))', bgcolor: 'hsl(var(--muted) / 0.6)' },
@@ -1058,7 +1101,7 @@ const NotificationsDrawer = ({
                     <Tooltip title={n.ignored === true ? 'Enable notification' : 'Disable notification'} arrow>
                       <IconButton
                         size="small"
-                        onClick={() => actOnNotification(n.id!, n.ignored !== true)}
+                        onClick={() => actOnNotification(n.id!, n.ignored !== true, scope === 'personal' || n.personal === true)}
                         sx={{
                           color: n.ignored === true ? 'hsl(var(--destructive))' : 'hsl(var(--muted-foreground))',
                           '&:hover': { color: 'hsl(var(--destructive))', bgcolor: 'hsl(var(--muted) / 0.6)' },
@@ -1205,6 +1248,30 @@ const NotificationsDrawer = ({
             Clear all
           </Button>
         </DialogActions>
+      </Dialog>
+      <Dialog
+        open={mobileSetupOpen}
+        onClose={() => setMobileSetupOpen(false)}
+        fullWidth
+        maxWidth="md"
+        sx={{ zIndex: mobileDialogZIndex, '& .MuiBackdrop-root': { zIndex: -1 } }}
+        PaperProps={{
+          sx: {
+            background: 'hsl(var(--card))',
+            color: 'hsl(var(--foreground))',
+            border: '1px solid hsl(var(--border))',
+            borderRadius: 2,
+          },
+        }}
+      >
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'flex-end', p: 1, minWidth: 0 }}>
+          <IconButton size="small" aria-label="Close" onClick={() => setMobileSetupOpen(false)} sx={{ color: 'hsl(var(--muted-foreground))' }}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          {mobileSetupOpen && <PagerNotificationSettings />}
+        </DialogContent>
       </Dialog>
     </Drawer>
   );

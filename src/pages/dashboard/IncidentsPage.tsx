@@ -1,5 +1,6 @@
 import { readTenantStamp, isTenantGhost, type TenantStamp } from '@/utils/tenantAuthority';
 import { ListPaginationBar, ListLoadMoreButton } from '@/components/common/ListPagination';
+import { usePersistentListPage } from '@/components/common/usePersistentListPage';
 import { ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Search as SearchIcon, X as CloseIcon, Plus as AddIcon, RefreshCw as RefreshIcon, Play as PlayArrowIcon, Rocket as RocketLaunchIcon, EyeOff as VisibilityOffIcon, AlertTriangle as WarningAmberIcon, Download as DownloadIcon, Calendar as CalendarTodayIcon, MoreVertical as MoreVerticalIcon, Users as UsersIcon } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback, useRef, useSyncExternalStore, useDeferredValue } from 'react';
 import { useSearchParams, useNavigate } from '@/lib/router-compat';
@@ -860,7 +861,6 @@ const IncidentsPage = () => {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkResolveDialogOpen, setBulkResolveDialogOpen] = useState(false);
   const [isBulkResolving, setIsBulkResolving] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
   const ITEMS_PER_PAGE = 50;
 
   // Sorting
@@ -1858,10 +1858,9 @@ const IncidentsPage = () => {
     return result;
   }, [filteredByAssignee, filters, negatedFilters, deferredSearchQuery, correlatedIncidentIds, extraCorrelatedIncidents, dateFrom, dateTo]);
 
-  // Reset to page 1 when filters or search change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [filters, negatedFilters, deferredSearchQuery, showIrrelevant, dateFrom, dateTo]);
+  // Remember the page per tenant + filter state so coming back lands on the same page.
+  const pageStorageKey = `shuffle-incidents-page:${currentOrgId || 'none'}`;
+  const pageSignature = useMemo(() => JSON.stringify({ filters, negatedFilters, q: deferredSearchQuery, showIrrelevant, dateFrom: dateFrom?.getTime() ?? null, dateTo: dateTo?.getTime() ?? null }), [filters, negatedFilters, deferredSearchQuery, showIrrelevant, dateFrom, dateTo]);
 
   // Sort incidents
   const sortedIncidents = useMemo(() => {
@@ -1934,6 +1933,16 @@ const IncidentsPage = () => {
 
     return sorted;
   }, [filteredIncidents, sortBy, sortDirection, demoActive, correlatedIncidentIds]);
+
+  const { currentPage, setCurrentPage, visiblePage, barProps: paginationBarProps } = usePersistentListPage({
+    storageKey: pageStorageKey,
+    signature: pageSignature,
+    totalItems: sortedIncidents.length,
+    itemsPerPage: ITEMS_PER_PAGE,
+    isRefreshing,
+    hasFetched,
+    hasMore,
+  });
 
   // Determine if all selected incidents are already resolved
   const selectedIncidentsList = useMemo(() => incidents.filter(i => selectedIds.has(i.id)), [incidents, selectedIds]);
@@ -3466,7 +3475,7 @@ const IncidentsPage = () => {
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
               {(() => {
                 const visibleIds = sortedIncidents
-                  .slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE)
+                  .slice((visiblePage - 1) * ITEMS_PER_PAGE, visiblePage * ITEMS_PER_PAGE)
                   .map(i => i.id);
                 const visibleSelectedCount = visibleIds.filter(id => selectedIds.has(id)).length;
                 const allVisibleSelected = visibleIds.length > 0 && visibleSelectedCount === visibleIds.length;
@@ -3822,7 +3831,7 @@ const IncidentsPage = () => {
         {/* Card list */}
         <Box sx={{ maxWidth: '100%', overflowX: 'hidden' }}>
           <IncidentCardView
-            incidents={sortedIncidents.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE)}
+            incidents={sortedIncidents.slice((visiblePage - 1) * ITEMS_PER_PAGE, visiblePage * ITEMS_PER_PAGE)}
             getIncidentUrl={getIncidentUrl}
             threadCounts={(() => {
               // Group all loaded incidents by shared email thread_id from
@@ -4246,10 +4255,7 @@ const IncidentsPage = () => {
       </Dialog>
       {/* Fixed bottom pagination (shared with /vulnerabilities) */}
       <ListPaginationBar
-        currentPage={currentPage}
-        totalItems={sortedIncidents.length}
-        itemsPerPage={ITEMS_PER_PAGE}
-        onPageChange={setCurrentPage}
+        {...paginationBarProps}
         hasMore={hasMore}
         isLoading={isLoading}
         onLoadMore={fetchNextPage}

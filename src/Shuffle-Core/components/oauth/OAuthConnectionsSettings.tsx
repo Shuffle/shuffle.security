@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -13,7 +13,11 @@ import {
   DialogContentText,
   DialogActions,
   Collapse,
+  IconButton,
+  Tooltip,
 } from '@mui/material';
+import { RefreshCw } from 'lucide-react';
+import { StatsSeriesCard } from '../stats/StatsSeriesDialog';
 import { getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { toast } from '@/Shuffle-Core/lib/toast';
 import { ShuffleCompanyLogo } from '@/components/common/ShuffleLogo';
@@ -46,6 +50,7 @@ export interface OAuthConnectionItem {
   allowed_tools?: string[];
   app_permissions?: OAuthAppPermission[];
   org_id?: string;
+  org_name?: string;
   user_id?: string;
   created_at?: number | string;
   expires_at?: string | number;
@@ -61,6 +66,9 @@ export interface OAuthConnectionItem {
   claimed_vendor_name?: string;
   vendor_spoof_warning?: string;
   raw_source?: OAuthRawSource;
+  usage_count?: number;
+  last_used_at?: number;
+  last_used_endpoint?: string;
 }
 
 export interface OAuthConnectionsSettingsProps {
@@ -151,6 +159,7 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
   const [connections, setConnections] = useState<OAuthConnectionItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [openApps, setOpenApps] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string>('');
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<OAuthConnectionItem | null>(null);
@@ -216,6 +225,33 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
     fetchConnections(false);
   }, [fetchConnections]);
 
+  const isCurrentTenant = useCallback(
+    (conn: OAuthConnectionItem) => Boolean(orgId) && conn.org_id === orgId,
+    [orgId]
+  );
+
+  const sortedConnections = useMemo(() => {
+    if (!orgId) return connections;
+    const current: OAuthConnectionItem[] = [];
+    const others: OAuthConnectionItem[] = [];
+    for (const conn of connections) {
+      if (isCurrentTenant(conn)) {
+        current.push(conn);
+      } else {
+        others.push(conn);
+      }
+    }
+    return [...current, ...others];
+  }, [connections, orgId, isCurrentTenant]);
+
+  const hasMixedTenants = useMemo(
+    () =>
+      Boolean(orgId) &&
+      connections.some((conn) => isCurrentTenant(conn)) &&
+      connections.some((conn) => !isCurrentTenant(conn)),
+    [connections, orgId, isCurrentTenant]
+  );
+
   const handleRevoke = async (conn: OAuthConnectionItem) => {
     const targetToken = conn.id || conn.token_masked;
     if (!targetToken) return;
@@ -268,52 +304,44 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
       <Box
         sx={{
           display: 'flex',
-          alignItems: 'flex-start',
+          flexDirection: { xs: 'column', sm: 'row' },
+          alignItems: { xs: 'stretch', sm: 'flex-start' },
           justifyContent: 'space-between',
-          gap: 2,
-          flexWrap: 'wrap',
+          gap: { xs: 1.5, sm: 2 },
           mb: 2.5,
         }}
       >
-        <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Box sx={{ minWidth: 0, flex: 1, width: { xs: '100%', sm: 'auto' } }}>
           <Typography
             variant="subtitle1"
             sx={{ color: 'hsl(var(--foreground))', fontWeight: 700, mb: 0.5 }}
           >
-            Connected Oauth Applications
+            Connected Applications
           </Typography>
           <Typography
             variant="body2"
             sx={{ color: 'hsl(var(--muted-foreground))', fontSize: '0.8rem' }}
           >
-            External AI assistants, MCP clients, and third-party services authorized to access your Shuffle account.
+            External AI assistants, MCP clients, and third-party services authorized to access your Shuffle account. Applications work for a single tenant.
           </Typography>
         </Box>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           <McpSetupButtons globalUrl={globalUrl} size="default" />
 
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => fetchConnections(connections.length > 0)}
-            disabled={loading || refreshing}
-            sx={{
-              height: 32,
-              px: 1.75,
-              textTransform: 'none',
-              fontSize: '0.8rem',
-              borderRadius: 1.5,
-              borderColor: 'hsl(var(--border))',
-              color: 'hsl(var(--foreground))',
-              '&:hover': {
-                borderColor: 'hsl(var(--primary))',
-                bgcolor: 'hsl(var(--muted) / 0.4)',
-              },
-            }}
-          >
-            {loading || refreshing ? 'Refreshing...' : 'Refresh'}
-          </Button>
+          <Tooltip title="Refresh">
+            <span>
+              <IconButton
+                size="small"
+                onClick={() => fetchConnections(connections.length > 0)}
+                disabled={loading || refreshing}
+                aria-label="Refresh"
+                sx={{ p: 0.75, borderRadius: 1.5, color: 'hsl(var(--foreground))' }}
+              >
+                <RefreshCw size={18} className={loading || refreshing ? 'animate-spin' : undefined} />
+              </IconButton>
+            </span>
+          </Tooltip>
         </Box>
       </Box>
 
@@ -353,8 +381,9 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
         </Box>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {connections.map((conn, idx) => {
+          {sortedConnections.map((conn, idx) => {
             const connKey = conn.id || conn.token_masked || `conn-${idx}`;
+            const currentTenant = isCurrentTenant(conn);
             const profile = resolveConnectionProfile(conn);
             const verificationMeta = getVerificationStatusMeta(
               profile.verificationStatus,
@@ -397,6 +426,7 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
                   borderRadius: 2,
                   border: '1px solid hsl(var(--border))',
                   bgcolor: isExpanded ? 'hsl(var(--muted) / 0.2)' : 'hsl(var(--muted) / 0.12)',
+                  opacity: hasMixedTenants && !currentTenant ? 0.72 : 1,
                   cursor: 'pointer',
                   transition: 'background-color 0.15s ease, border-color 0.15s ease',
                   '&:hover': {
@@ -470,36 +500,40 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
                             by {profile.vendor}
                           </Typography>
                         )}
-                        <Box
-                          component="span"
-                          sx={{
-                            px: 0.85,
-                            py: 0.15,
-                            fontSize: '0.68rem',
-                            fontWeight: 600,
-                            borderRadius: 1,
-                            bgcolor: 'rgba(34, 197, 94, 0.12)',
-                            color: '#22C55E',
-                            border: '1px solid rgba(34, 197, 94, 0.25)',
-                          }}
-                        >
-                          Active
-                        </Box>
-                        <Box
-                          component="span"
-                          sx={{
-                            px: 0.85,
-                            py: 0.15,
-                            fontSize: '0.68rem',
-                            fontWeight: 600,
-                            borderRadius: 1,
-                            bgcolor: verificationMeta.bgColor,
-                            color: verificationMeta.color,
-                            border: `1px solid ${verificationMeta.borderColor}`,
-                          }}
-                        >
-                          {verificationMeta.label}
-                        </Box>
+                        {hasMixedTenants && !currentTenant && (
+                          <Box
+                            component="span"
+                            sx={{
+                              px: 0.85,
+                              py: 0.15,
+                              fontSize: '0.68rem',
+                              fontWeight: 600,
+                              borderRadius: 1,
+                              bgcolor: 'hsl(var(--muted) / 0.4)',
+                              color: 'hsl(var(--muted-foreground))',
+                              border: '1px solid hsl(var(--border))',
+                            }}
+                          >
+                            {conn.org_name || conn.org_id || 'Other tenant'}
+                          </Box>
+                        )}
+                        {profile.verificationStatus !== 'verified' && (
+                          <Box
+                            component="span"
+                            sx={{
+                              px: 0.85,
+                              py: 0.15,
+                              fontSize: '0.68rem',
+                              fontWeight: 600,
+                              borderRadius: 1,
+                              bgcolor: verificationMeta.bgColor,
+                              color: verificationMeta.color,
+                              border: `1px solid ${verificationMeta.borderColor}`,
+                            }}
+                          >
+                            {verificationMeta.label}
+                          </Box>
+                        )}
                       </Box>
 
                       {profile.vendorSpoofWarning && (
@@ -517,13 +551,7 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
                         </Typography>
                       )}
 
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
-                        <Typography
-                          variant="caption"
-                          sx={{ color: 'hsl(var(--muted-foreground))', fontSize: '0.73rem', mr: 0.25 }}
-                        >
-                          Permissions:
-                        </Typography>
+                      <Box sx={{ display: 'flex', flexWrap: 'nowrap', overflow: 'hidden', alignItems: 'center', gap: 0.75, minWidth: 0, '& > *': { flexShrink: 0, whiteSpace: 'nowrap' } }}>
                         {scopes.map((sc) => (
                           <Box
                             key={sc}
@@ -558,8 +586,11 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
                                 border: '1px solid rgba(255, 102, 0, 0.28)',
                               }}
                             >
-                              {ap.name}
-                              {toolLen > 0 ? ` (${toolLen} ${toolLen === 1 ? 'tool' : 'tools'})` : ''}
+                              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                                <AppFallbackIcon name={ap.name} size={14} alt={ap.name} style={{ borderRadius: 3 }} />
+                                {ap.name}
+                                {toolLen > 0 ? ` (${toolLen} ${toolLen === 1 ? 'tool' : 'tools'})` : ''}
+                              </Box>
                             </Box>
                           );
                         })}
@@ -868,6 +899,8 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
                             const readCount = tools.filter((t) => t.read_only).length;
                             const writeCount = tools.filter((t) => !t.read_only && !t.destructive).length;
                             const destructiveCount = tools.filter((t) => t.destructive).length;
+                            const appKey = `${conn.id}:${ap.id || ap.name}`;
+                            const appOpen = !!openApps[appKey];
 
                             return (
                               <Box
@@ -884,15 +917,18 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
                                     px: 1.5,
                                     py: 1,
                                     bgcolor: 'hsl(var(--muted) / 0.25)',
-                                    borderBottom: tools.length > 0 ? '1px solid hsl(var(--border))' : 'none',
+                                    borderBottom: appOpen && tools.length > 0 ? '1px solid hsl(var(--border))' : 'none',
+                                    cursor: tools.length > 0 ? 'pointer' : 'default',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'space-between',
                                     flexWrap: 'wrap',
                                     gap: 1,
                                   }}
+                                  onClick={() => setOpenApps((prev) => ({ ...prev, [appKey]: !prev[appKey] }))}
                                 >
                                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                                    <AppFallbackIcon name={ap.name} size={20} alt={ap.name} style={{ borderRadius: 4 }} />
                                     <Typography
                                       variant="body2"
                                       sx={{ fontWeight: 700, color: 'hsl(var(--foreground))', fontSize: '0.82rem' }}
@@ -965,17 +1001,18 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
                                           border: '1px solid rgba(245, 158, 11, 0.3)',
                                         }}
                                       >
-                                        {destructiveCount} Destructive
+                                        {destructiveCount} Delete
                                       </Box>
                                     )}
                                   </Box>
                                 </Box>
 
                                 {tools.length > 0 && (
+                                  <Collapse in={appOpen} unmountOnExit>
                                   <Box sx={{ maxHeight: 220, overflowY: 'auto' }}>
                                     {tools.map((tool, tIdx) => {
                                       const modeLabel = tool.destructive
-                                        ? 'Destructive'
+                                        ? 'Delete'
                                         : tool.read_only
                                           ? 'Read'
                                           : 'Write';
@@ -1066,11 +1103,22 @@ export const OAuthConnectionsSettings: React.FC<OAuthConnectionsSettingsProps> =
                                       );
                                     })}
                                   </Box>
+                                  </Collapse>
                                 )}
                               </Box>
                             );
                           })}
                         </Box>
+                      </Box>
+                    )}
+
+                    {conn.id && (
+                      <Box sx={{ gridColumn: { xs: '1', sm: '1 / -1' }, mt: 0.5 }}>
+                        <StatsSeriesCard
+                          statKey={`oauth_session_${String(conn.id).toLowerCase().replace(/ /g, '_')}`}
+                          label="Usage"
+                          orgId={currentTenant ? orgId : conn.org_id}
+                        />
                       </Box>
                     )}
 

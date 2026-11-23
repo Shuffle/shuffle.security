@@ -1,10 +1,13 @@
-import { useState, useEffect, useCallback, ReactNode } from 'react';
+import { RegionFlagImage } from '@/components/shared/RegionFlagImage';
+import { getRegionFlag } from '@/lib/regionFlag';
+import { useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import {
   Box,
   Typography,
   Paper,
   Switch,
   Button,
+  Checkbox,
   FormControl,
   Select,
   MenuItem,
@@ -21,9 +24,14 @@ import {
   DialogActions,
   Tooltip,
   Chip,
+  TextField,
+  InputAdornment,
 } from '@mui/material';
-import { ChevronDown, Smartphone, Monitor, MoreVertical, Bell, BellOff, CalendarClock, PhoneCall } from 'lucide-react';
+import { ChevronDown, Smartphone, Monitor, MoreVertical, Bell, BellOff, CalendarClock, PhoneCall, Trash2, Copy, RotateCw, BarChart3 } from 'lucide-react';
 import { toast } from '@/Shuffle-Core/lib/toast';
+import { StatsSeriesDialog, deviceStatKey } from '@/Shuffle-Core/components/stats/StatsSeriesDialog';
+import ApiCallViewer from '@/Shuffle-Core/components/ApiCallViewer';
+import { AppStoreBadges } from '@/Shuffle-Core/components/AppStoreBadges';
 import { getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { getDatastoreItem, setDatastoreItem, DATASTORE_CATEGORIES } from '@shuffleio/shuffle-mcps';
 import {
@@ -44,7 +52,6 @@ import {
   requestNotificationPermissions,
   playTestSiren,
   testPagerCall,
-  triggerAgentRequestLocalAlert,
   triggerGeneralLocalAlert,
   dispatchCriticalPage,
   dispatchAgentRequestNotification,
@@ -55,7 +62,11 @@ import {
   NotificationDevice,
   DevicePreferences,
   fetchNotificationDevices,
+  findLocalDevice,
+  adoptLocalDeviceId,
   saveNotificationDevice,
+  deleteNotificationDevice,
+  setDeviceWebhook,
   resolveDevicePreferences,
   getSelectedOrgIdsForDeviceType,
   buildUpdatedOrgPreferences,
@@ -94,6 +105,7 @@ interface SectionProps {
   description: string;
   enabled: boolean;
   disabled?: boolean;
+  disabledTooltip?: string;
   onToggle: (value: boolean) => void;
   expanded: boolean;
   onExpandToggle: () => void;
@@ -110,6 +122,7 @@ const NotificationSection = ({
   description,
   enabled,
   disabled,
+  disabledTooltip,
   onToggle,
   expanded,
   onExpandToggle,
@@ -122,7 +135,6 @@ const NotificationSection = ({
 }: SectionProps) => (
   <Box
     sx={{
-      border: '1px solid hsl(var(--border))',
       borderRadius: 2,
       bgcolor: 'hsl(var(--muted) / 0.15)',
     }}
@@ -150,15 +162,35 @@ const NotificationSection = ({
           <ChevronDown size={16} />
         </IconButton>
         <Box sx={{ minWidth: 0 }}>
-          <Typography sx={{ fontWeight: 600, fontSize: '0.92rem', color: 'hsl(var(--foreground))', lineHeight: 1.3 }}>
-            {title}
-          </Typography>
-          <Typography
-            variant="caption"
-            sx={{ display: 'block', color: 'hsl(var(--muted-foreground))', lineHeight: 1.35 }}
+          <Tooltip
+            title={disabled && disabledTooltip ? disabledTooltip : ''}
+            placement="top"
+            arrow
           >
-            {description}
-          </Typography>
+            <span>
+              <Typography
+                sx={{
+                  fontWeight: 600,
+                  fontSize: '0.92rem',
+                  color: disabled ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))',
+                  lineHeight: 1.3,
+                }}
+              >
+                {title}
+              </Typography>
+              <Typography
+                variant="caption"
+                sx={{
+                  display: 'block',
+                  color: 'hsl(var(--muted-foreground))',
+                  opacity: disabled ? 0.7 : 1,
+                  lineHeight: 1.35,
+                }}
+              >
+                {description}
+              </Typography>
+            </span>
+          </Tooltip>
         </Box>
       </Box>
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5, flexShrink: 0 }}>
@@ -366,12 +398,21 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
   const [isPlayingTestSiren, setIsPlayingTestSiren] = useState(false);
   const [sendingType, setSendingType] = useState<NotificationType | null>(null);
   const [permissionMsg, setPermissionMsg] = useState<string | null>(null);
+  const [showAllowAction, setShowAllowAction] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [expanded, setExpanded] = useState<NotificationType | null>(null);
+  const [webhookBusy, setWebhookBusy] = useState(false);
+  const [webhookExampleOpen, setWebhookExampleOpen] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
   const [devices, setDevices] = useState<NotificationDevice[]>([]);
   const [localDeviceId, setLocalDeviceId] = useState('');
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [statsDeviceId, setStatsDeviceId] = useState<string>('');
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
   const [savingDevice, setSavingDevice] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<NotificationDevice | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingDevice, setDeletingDevice] = useState(false);
   const [inIframe, setInIframe] = useState(false);
   const [confirmCritical, setConfirmCritical] = useState(false);
   const [pendingCriticalTest, setPendingCriticalTest] = useState<'push' | 'simulate' | null>(null);
@@ -539,6 +580,37 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
   };
 
 
+  // Recognize this browser among registered devices by its push token when the
+  // stored id was lost (cleared storage, other domain), and select it on load.
+  useEffect(() => {
+    if (!localDeviceId || devices.length === 0) return;
+    const match = findLocalDevice(devices, localDeviceId, settings.pushToken || undefined);
+    if (match && match.id !== localDeviceId) {
+      adoptLocalDeviceId(match.id);
+      setSelectedDeviceId((current) => (current === localDeviceId || !current ? match.id : current));
+      setLocalDeviceId(match.id);
+    }
+  }, [devices, localDeviceId, settings.pushToken]);
+
+  // By default, select a device that has notifications turned on instead of an
+  // unregistered local device. Runs once, after devices load.
+  const defaultPickedRef = useRef(false);
+  useEffect(() => {
+    if (defaultPickedRef.current || devices.length === 0 || !localDeviceId) return;
+    defaultPickedRef.current = true;
+    const isConnected = (d: NotificationDevice) => Boolean(d.token || d.has_token || d.push_registered);
+    const isOn = (d: NotificationDevice) => Object.values(resolveDevicePreferences(d)).some(Boolean);
+    const localRow = devices.find((d) => d.id === localDeviceId);
+    if (localRow && isConnected(localRow) && isOn(localRow)) return;
+    const others = devices.filter((d) => d.id !== localDeviceId);
+    const pick =
+      others.find((d) => isConnected(d) && isOn(d)) ||
+      others.find(isOn) ||
+      others.find(isConnected) ||
+      (localRow && isConnected(localRow) ? undefined : others[0]);
+    if (pick) setSelectedDeviceId((current) => (current === localDeviceId || !current ? pick.id : current));
+  }, [devices, localDeviceId]);
+
   const deviceList: NotificationDevice[] = localDeviceId
     ? [
         devices.find((d) => d.id === localDeviceId) || {
@@ -555,11 +627,17 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
   const selectedDevice = deviceList.find((d) => d.id === selectedDeviceId) || null;
   const remotePreferences = resolveDevicePreferences(selectedDevice);
 
-  const deviceRegistered = isLocalSelected
-    ? Boolean(selectedDevice)
-    : Boolean(selectedDevice && devices.some((d) => d.id === selectedDevice.id));
+  const deviceRegistered = Boolean(selectedDevice && devices.some((d) => d.id === selectedDevice.id));
+  const localDeviceRow = localDeviceId ? devices.find((d) => d.id === localDeviceId) || null : null;
+  const isNativeApp = typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
+  // The mobile app registers its own push token, so a device the server already
+  // knows about counts as registered even when this browser never granted web
+  // notification permission. A failed save keeps the register button for retry.
+  const localDeviceRegistered =
+    Boolean(localDeviceRow && (localDeviceRow.token || localDeviceRow.has_token || localDeviceRow.push_registered)) ||
+    Boolean(isNativeApp && settings.pushToken && localDeviceRow);
   const pushAvailable = isLocalSelected
-    ? settings.permissionStatus === 'granted' && Boolean(settings.pushToken)
+    ? localDeviceRegistered || (settings.permissionStatus === 'granted' && Boolean(settings.pushToken))
     : Boolean(selectedDevice?.token || selectedDevice?.has_token || selectedDevice?.push_registered);
   const controlsAvailable = deviceRegistered && pushAvailable;
 
@@ -607,9 +685,10 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
       setSavingDevice(false);
       setPermissionMsg(
         isLocalSelected
-          ? 'This device has no push token yet, so the preferences cannot be saved. Notification permission must be granted and the page opened in its own browser tab (not the preview iframe) for a token to be issued.'
+          ? 'This device is not registered for notifications yet.'
           : `${selectedDevice.device_name || 'This device'} has no push token registered, so its preferences cannot be saved.`,
       );
+      if (isLocalSelected) setShowAllowAction(true);
       return;
     }
     const next: NotificationDevice = {
@@ -630,6 +709,64 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
     }
   };
 
+
+  const webhookAvailable = isMobileDevice && Boolean(selectedDevice && devices.some((d) => d.id === selectedDevice.id));
+  const updateWebhook = async (enabled: boolean, regenerate = false) => {
+    if (!selectedDevice) return;
+    setWebhookBusy(true);
+    const result = await setDeviceWebhook(selectedDevice.id, enabled, regenerate);
+    setWebhookBusy(false);
+    if (!result.success) {
+      toast.error(`Could not update the webhook for ${selectedDevice.device_name || 'this device'}: ${result.reason}`);
+      return;
+    }
+    const id = selectedDevice.id;
+    setDevices((current) =>
+      current.map((d) =>
+        d.id === id
+          ? {
+              ...d,
+              webhook_enabled: result.webhook_enabled,
+              // Turning the webhook off or on keeps its address; only Rotate replaces it.
+              webhook_token: result.webhook_token || d.webhook_token,
+              webhook_url: result.webhook_url || d.webhook_url,
+            }
+          : d,
+      ),
+    );
+    toast.success(regenerate ? 'Webhook URL rotated. The old URL no longer works.' : enabled ? 'Webhook notifications enabled.' : 'Webhook notifications disabled.');
+  };
+  const copyWebhookUrl = async () => {
+    if (!selectedDevice?.webhook_url) return;
+    try {
+      await navigator.clipboard.writeText(selectedDevice.webhook_url);
+      toast.success('Webhook URL copied.');
+    } catch {
+      toast.error('Could not copy the webhook URL.');
+    }
+  };
+
+  const selectedDeviceSaved = Boolean(selectedDevice && devices.some((d) => d.id === selectedDevice.id));
+
+  const handleDeleteDevice = async () => {
+    if (!deleteTarget) return;
+    setDeletingDevice(true);
+    setDeleteError('');
+    const result = await deleteNotificationDevice(userInfo?.id || '', deleteTarget.id);
+    setDeletingDevice(false);
+    if (!result.success) {
+      const message = `Failed to delete the device: ${result.reason || 'unknown error'}`;
+      setDeleteError(message);
+      toast.error(message);
+      return;
+    }
+    setDevices((current) => current.filter((d) => d.id !== deleteTarget.id));
+    if (selectedDeviceId === deleteTarget.id) {
+      setSelectedDeviceId(localDeviceId);
+    }
+    setDeleteTarget(null);
+    toast.success(`${deleteTarget.device_name || 'The device'} was removed from notifications.`);
+  };
 
   const setSectionEnabled = (type: NotificationType, value: boolean) => {
     if (isLocalSelected) {
@@ -661,7 +798,11 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
     return (
       <SettingRow
         label="Allowed tenants"
-        hint={`Choose which organizations can send this page type to ${deviceLabel}. All tenants are selected by default.`}
+        hint={
+          allTenantIds.length > 0 && selectedTenantIds.length === 0
+            ? `No tenants are selected, so this device will not receive this page type until you select at least one. The setting stays enabled so you can change this at any time.`
+            : `Choose which organizations can send this page type to ${deviceLabel}. All tenants are selected by default.`
+        }
         control={
           <FormControl size="small" sx={{ minWidth: 190, maxWidth: 260 }}>
             <Select
@@ -672,13 +813,9 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
               onChange={(e) => {
                 const rawVal = e.target.value;
                 const valArray = Array.isArray(rawVal) ? rawVal.map(String) : String(rawVal).split(',');
-                if (valArray.includes('__ALL__')) {
-                  setSectionTenants(type, allSelected ? [] : allTenantIds);
-                  return;
-                }
                 setSectionTenants(
                   type,
-                  valArray.filter((v) => v && v !== '__ALL__'),
+                  valArray.filter((v) => v),
                 );
               }}
               renderValue={() => {
@@ -699,22 +836,55 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
                 '& fieldset': { borderColor: 'hsl(var(--border))' },
               }}
             >
-              <MenuItem
-                value="__ALL__"
+              <Box
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
                 sx={{
-                  fontSize: '0.82rem',
-                  fontWeight: 600,
                   display: 'flex',
-                  justifyContent: 'space-between',
+                  justifyContent: 'flex-end',
                   alignItems: 'center',
-                  gap: 1.5,
+                  gap: 0.5,
+                  px: 1,
+                  py: 0.25,
                 }}
               >
-                <Typography sx={{ fontSize: '0.82rem', fontWeight: 600, color: 'hsl(var(--foreground))' }}>
-                  All tenants
-                </Typography>
-                <Switch size="small" checked={allSelected} color="primary" sx={{ pointerEvents: 'none' }} />
-              </MenuItem>
+                <Button
+                  size="small"
+                  disabled={allSelected}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSectionTenants(type, allTenantIds);
+                  }}
+                  sx={{
+                    textTransform: 'none',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    minWidth: 0,
+                    px: 1,
+                    color: 'hsl(var(--primary))',
+                  }}
+                >
+                  Select all
+                </Button>
+                <Button
+                  size="small"
+                  disabled={selectedTenantIds.length === 0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSectionTenants(type, []);
+                  }}
+                  sx={{
+                    textTransform: 'none',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    minWidth: 0,
+                    px: 1,
+                    color: 'hsl(var(--muted-foreground))',
+                  }}
+                >
+                  Unselect all
+                </Button>
+              </Box>
               {userTenants.length > 0 && <Divider sx={{ my: 0.5, borderColor: 'hsl(var(--border))' }} />}
               {userTenants.map((tenant) => {
                 const checked = selectedTenantIds.includes(tenant.id);
@@ -743,7 +913,7 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
                       {tenant.name}
                       {isCurrent ? ' (current)' : ''}
                     </Typography>
-                    <Switch size="small" checked={checked} color="primary" sx={{ pointerEvents: 'none' }} />
+                    <Checkbox size="small" checked={checked} color="primary" sx={{ pointerEvents: 'none', p: 0.25 }} />
                   </MenuItem>
                 );
               })}
@@ -765,13 +935,21 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
     const next = getPagerSettings();
     setSettings(next);
 
+    // Enable and register in one step: once allowed, register this device
+    // right away (except in the preview frame, where push is blocked).
+    if (granted && typeof window !== 'undefined' && window.top === window.self) {
+      await handleRegisterLocalPush();
+      return;
+    }
+
     if (granted && localDeviceId && userInfo?.id) {
       const existing = devices.find((d) => d.id === localDeviceId);
       const token = next.pushToken || existing?.token || (await ensureLocalPushToken());
       if (!token) {
         setPermissionMsg(
-          'Notification permission is granted, but no push token could be issued for this device. Open the app in its own browser tab (not the preview iframe) and reload to register it.',
+          'Could not register this device. Try again.',
         );
+        setShowAllowAction(true);
         return;
       }
       void saveNotificationDevice(userInfo.id, {
@@ -792,13 +970,23 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
 
   const handleRegisterLocalPush = async () => {
     setPermissionMsg(null);
+    setShowAllowAction(false);
     setSavingDevice(true);
     try {
+      const pushSupported =
+        typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+      if (pushSupported && Notification.permission === 'default') {
+        await requestNotificationPermissions();
+      }
       const token = await registerFirebaseWebPush();
       if (token) {
         const next = savePagerSettings({ pushToken: token });
         setSettings(next);
-        setPermissionMsg('This device is now registered for push notifications.');
+        setPermissionMsg(
+          userInfo?.id && localDeviceId
+            ? 'This device is now registered for push notifications.'
+            : 'Sign in to register this device.',
+        );
         if (userInfo?.id && localDeviceId) {
           const existing = devices.find((d) => d.id === localDeviceId);
           const result = await saveNotificationDevice(userInfo.id, {
@@ -815,14 +1003,52 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
         }
         return;
       }
+      // The native app registers its own push token, so web push support does
+      // not matter there. If this device already has a token, it worked.
+      const freshDevices = await fetchNotificationDevices();
+      setDevices(freshDevices);
+      const nativeApp = typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
+      const knownDevice = findLocalDevice(freshDevices, localDeviceId, settings.pushToken || undefined);
+      const knownToken = knownDevice?.token || (nativeApp ? settings.pushToken : '');
+      if (knownToken) {
+        if (!userInfo?.id || !localDeviceId) {
+          setPermissionMsg('Sign in to register this device.');
+          return;
+        }
+        const result = await saveNotificationDevice(userInfo.id, {
+          id: knownDevice?.id || localDeviceId,
+          token: knownToken,
+          platform: knownDevice?.platform || getLocalDevicePlatform(),
+          device_name: knownDevice?.device_name || getLocalDeviceName(),
+          preferences: resolveDevicePreferences(knownDevice),
+        });
+        setPermissionMsg(
+          result.success
+            ? 'This device is registered for push notifications.'
+            : `Could not register this device: ${result.reason || 'unknown error'}`,
+        );
+        fetchNotificationDevices().then(setDevices);
+        return;
+      }
       if (typeof window !== 'undefined' && window.top !== window.self) {
         setPermissionMsg(
           'Push token registration is blocked inside the preview iframe. Open this page in its own browser tab and click Register this device.',
         );
-      } else {
+      } else if (!pushSupported) {
+        const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
         setPermissionMsg(
-          'Could not register a push token for this device. Make sure notification permissions are granted and that the browser supports push notifications.',
+          /iPad|iPhone|iPod/.test(ua)
+            ? 'On iPhone, push only works from the Home Screen. Tap Share, then Add to Home Screen, and open Shuffle from there.'
+            : 'This browser does not support push notifications. Try Chrome, Edge or Safari.',
         );
+      } else if (Notification.permission === 'denied') {
+        setPermissionMsg('Notifications are denied for this site.');
+      } else if (Notification.permission === 'default') {
+        setPermissionMsg('Notifications are not allowed yet.');
+        setShowAllowAction(true);
+      } else {
+        setPermissionMsg('Could not register this device. Try again.');
+        setShowAllowAction(true);
       }
     } catch (err) {
       setPermissionMsg(`Registration error: ${err instanceof Error ? err.message : 'Unknown error'}`);
@@ -877,16 +1103,18 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
     if (!testToken) {
       if (settings.permissionStatus !== 'granted') {
         setPermissionMsg(
-          `Cannot send a test to ${selectedDevice?.device_name || 'this device'}: notification permission has not been granted yet. Use "Request permissions" below first.`,
+          `Notifications are not allowed yet on ${selectedDevice?.device_name || 'this device'}.`,
         );
+        if (isLocalSelected) setShowAllowAction(true);
       } else if (typeof window !== 'undefined' && window.top !== window.self) {
         setPermissionMsg(
           'Notification permission is granted, but push registration does not work inside the preview iframe. Open the app in its own browser tab and reload to register a push token.',
         );
       } else {
         setPermissionMsg(
-          `Notification permission is granted, but ${selectedDevice?.device_name || 'this device'} has no push token registered yet. Reload the page to register it, or select a device that has push enabled.`,
+          `${selectedDevice?.device_name || 'This device'} is not registered for push yet.`,
         );
+        if (isLocalSelected) setShowAllowAction(true);
       }
       return;
     }
@@ -936,16 +1164,6 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
     }
   };
 
-  const handleSimulateAgentRequest = () => {
-    triggerAgentRequestLocalAlert({
-      title: 'AI Agent - Input Required: Confirm IP Block',
-      body: 'Subagent detected suspicious brute-force activity. Confirmation needed to isolate host.',
-      executionId: `exec-${Date.now()}`,
-      workflowId: 'wf-isolate-host',
-      action: 'approve_containment',
-    });
-  };
-
   const handleSimulateGeneral = () => {
     triggerGeneralLocalAlert({
       title: 'Workflow Completed: Daily SOC Backup',
@@ -964,6 +1182,7 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
         backgroundImage: 'none',
         border: 'none',
         boxShadow: 'none',
+        py: 1.25,
         display: 'flex',
         flexDirection: 'column',
         gap: 2.5,
@@ -1013,7 +1232,7 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
             display: 'flex',
             alignItems: 'center',
             gap: 0.75,
-            flexWrap: 'nowrap',
+            flexWrap: { xs: 'wrap', sm: 'nowrap' },
             minWidth: 0,
             width: { xs: '100%', sm: 'auto' },
             justifyContent: { xs: 'flex-start', sm: 'flex-end' },
@@ -1021,35 +1240,40 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
           }}
         >
 
-        {isLocalSelected && (!isGranted || !settings.pushToken) && (
+        {(
           <Tooltip
             title={
-              isGranted
+              localDeviceRegistered && !inIframe
+                ? 'Register this device again, for example after a reconnect or in another region.'
+                : isGranted
                 ? inIframe
                   ? 'Permission granted, but the preview iframe blocks token registration. Open this page in its own browser tab to register this device.'
+                  : settings.pushToken
+                  ? 'This device could not be saved to your account. Click to try again.'
                   : 'Permission granted, but no push token is registered for this device yet.'
                 : 'Notifications are not registered on this device yet.'
             }
           >
-            <span>
+            <Box component="span" sx={{ flexBasis: { xs: '100%', sm: 'auto' } }}>
               <Button
                 variant="contained"
                 size="small"
                 disableElevation
                 disabled={savingDevice}
-                onClick={
-                  isGranted
-                    ? inIframe
-                      ? () => window.open(window.location.href, '_blank')
-                      : handleRegisterLocalPush
-                    : handleRequestPermissions
-                }
+                onClick={() => {
+                  if (localDeviceId) setSelectedDeviceId(localDeviceId);
+                  if (isGranted || localDeviceRegistered) {
+                    if (inIframe) window.open(window.location.href, '_blank');
+                    else handleRegisterLocalPush();
+                  } else handleRequestPermissions();
+                }}
                 sx={{
                   height: 28,
                   px: 1.5,
                   fontSize: '0.75rem',
                   textTransform: 'none',
                   whiteSpace: 'nowrap',
+                  width: { xs: '100%', sm: 'auto' },
                   bgcolor: 'hsl(var(--primary))',
                   color: 'hsl(var(--primary-foreground))',
                   '&:hover': { bgcolor: 'hsl(var(--primary) / 0.9)' },
@@ -1057,9 +1281,11 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
               >
                 {savingDevice ? (
                   <CircularProgress size={12} sx={{ color: 'hsl(var(--primary-foreground))' }} />
-                ) : isGranted ? (
+                ) : isGranted || localDeviceRegistered ? (
                   inIframe ? (
                     'Open in new tab'
+                  ) : localDeviceRegistered ? (
+                    'Reconnect this device'
                   ) : (
                     'Register this device'
                   )
@@ -1075,12 +1301,12 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
 
                 )}
               </Button>
-            </span>
+            </Box>
           </Tooltip>
         )}
 
         {deviceList.length > 0 && (
-          <FormControl size="small" sx={{ flex: '1 1 auto', minWidth: 0, maxWidth: 160 }}>
+          <FormControl size="small" sx={{ flex: { xs: '1 1 0', sm: '1 1 auto' }, minWidth: 0, maxWidth: { xs: 'none', sm: 160 } }}>
             <Select
               value={selectedDeviceId}
               onChange={(e) => setSelectedDeviceId(String(e.target.value))}
@@ -1098,6 +1324,7 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
                     ) : (
                       <Monitor size={14} color="hsl(var(--muted-foreground))" />
                     )}
+                    {device?.region && <RegionFlagImage code={getRegionFlag(device.region).code} />}
                     <Typography
                       sx={{
                         fontSize: '0.75rem',
@@ -1147,6 +1374,7 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
                     ) : (
                       <Monitor size={14} color="hsl(var(--muted-foreground))" />
                     )}
+                    {device.region && <RegionFlagImage code={getRegionFlag(device.region).code} />}
                     {(device.device_name || device.id) +
                       (device.id === localDeviceId ? ' (this device)' : '')}
                   </MenuItem>
@@ -1155,6 +1383,71 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
             </Select>
           </FormControl>
         )}
+
+        {deviceList.length > 0 && selectedDeviceSaved && (
+          <Tooltip title={`Delete ${selectedDevice?.device_name || 'this device'} from notifications`}>
+            <span>
+              <IconButton
+                size="small"
+                onClick={() => setDeleteTarget(selectedDevice)}
+                disabled={savingDevice || deletingDevice}
+                aria-label="Delete device"
+                sx={{ color: 'hsl(var(--muted-foreground))' }}
+              >
+                <Trash2 size={16} />
+              </IconButton>
+            </span>
+          </Tooltip>
+        )}
+
+        <Tooltip title="Notification statistics">
+          <IconButton
+            size="small"
+            onClick={() => setStatsOpen(true)}
+            aria-label="Notification statistics"
+            sx={{ color: 'hsl(var(--muted-foreground))', display: { xs: 'none', sm: 'inline-flex' } }}
+          >
+            <BarChart3 size={16} />
+          </IconButton>
+        </Tooltip>
+        <StatsSeriesDialog
+          open={statsOpen}
+          onClose={() => setStatsOpen(false)}
+          title="Notification statistics"
+          toolbar={
+            devices.length > 0 ? (
+              <Select
+                size="small"
+                value={statsDeviceId}
+                onChange={(e) => setStatsDeviceId(e.target.value)}
+                displayEmpty
+                aria-label="Choose device"
+                sx={{ fontSize: '0.75rem', height: 28, minWidth: 130 }}
+              >
+                <MenuItem value="" sx={{ fontSize: '0.78rem' }}>All devices</MenuItem>
+                {devices.map((d) => (
+                  <MenuItem key={d.id} value={d.id} sx={{ fontSize: '0.78rem' }}>
+                    {d.device_name || d.id}
+                  </MenuItem>
+                ))}
+              </Select>
+            ) : undefined
+          }
+          series={
+            statsDeviceId
+              ? (['general', 'critical', 'webhook'] as const).map((t) => ({
+                  key: deviceStatKey(statsDeviceId, t),
+                  label: t === 'critical' ? 'Critical Pager' : t === 'general' ? 'General' : 'Webhook',
+                }))
+              : [
+                  { key: 'device_notifications', label: 'All notifications' },
+                  { key: 'device_notifications_general', label: 'General' },
+                  { key: 'device_notifications_critical', label: 'Critical Pager' },
+                  { key: 'device_notifications_agent_request', label: 'Agent requests' },
+                  { key: 'device_notifications_webhook', label: 'Webhook' },
+                ]
+          }
+        />
 
         <IconButton
           size="small"
@@ -1204,17 +1497,6 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
             <CalendarClock size={14} color="hsl(var(--muted-foreground))" />
             Team scheduling
           </MenuItem>
-          <MenuItem
-            disabled={!testToken}
-            onClick={() => {
-              testPagerCall();
-              setMenuAnchor(null);
-            }}
-            sx={{ fontSize: '0.82rem', gap: 1 }}
-          >
-            <PhoneCall size={14} color="hsl(var(--muted-foreground))" />
-            Simulate call
-          </MenuItem>
         </Menu>
         </Box>
       </Box>
@@ -1262,10 +1544,25 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
               ? 'error'
               : 'info'
           }
-          onClose={() => setPermissionMsg(null)}
+          onClose={() => { setPermissionMsg(null); setShowAllowAction(false); }}
           sx={{ fontSize: '0.85rem' }}
         >
           {permissionMsg}
+
+          {showAllowAction && (
+            <Box sx={{ mt: 1.5 }}>
+              <Button
+                variant="contained"
+                size="small"
+                disableElevation
+                disabled={savingDevice}
+                onClick={() => void handleRegisterLocalPush()}
+                sx={{ height: 32, width: { xs: '100%', sm: 'auto' }, textTransform: 'none', bgcolor: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' }}
+              >
+                {typeof Notification !== 'undefined' && Notification.permission === 'default' ? 'Allow notifications' : 'Try again'}
+              </Button>
+            </Box>
+          )}
 
           {permissionMsg.toLowerCase().includes('denied') && (
             <Box sx={{ mt: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -1315,7 +1612,48 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
 
       )}
 
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {/* On phones, hide the sections until the selected device can get notifications. */}
+      <Box sx={{ display: { xs: controlsAvailable ? 'flex' : 'none', sm: 'flex' }, flexDirection: 'column', gap: 2 }}>
+        {/* General Notifications */}
+        <NotificationSection
+          title="General Notifications"
+          description="Completed workflows, rotations, and reports."
+          enabled={sectionEnabled('general')}
+          disabled={!controlsAvailable}
+          onToggle={(value) => setSectionEnabled('general', value)}
+          expanded={expanded === 'general'}
+          onExpandToggle={() => toggleExpanded('general')}
+          expandDisabled={!controlsAvailable}
+          onTest={testToken ? () => handleTestRemotePush('general') : undefined}
+          testing={sendingType === 'general'}
+          testTooltip={`Send a real general push to ${testTargetName} right now, exactly as a routine update would arrive.`}
+        >
+          {renderTenantRoutingRow('general')}
+
+          <SettingRow
+            label="Test delivery"
+            control={
+              <>
+                {Boolean(testToken) && (
+                  <Tooltip title={`Send a real general push through the Shuffle API to ${testTargetName}.`} placement="left" arrow>
+                    <span>
+                      <Button
+                        variant="outlined"
+                        size="small"
+                        onClick={() => handleTestRemotePush('general')}
+                        disabled={sendingType === 'general' || !controlsAvailable}
+                        sx={outlinedButtonSx}
+                      >
+                        {sendingType === 'general' ? 'Sending' : 'Send push'}
+                      </Button>
+                    </span>
+                  </Tooltip>
+                )}
+              </>
+            }
+          />
+        </NotificationSection>
+
         {/* Critical Pager */}
         <NotificationSection
           title="Critical Pager"
@@ -1326,6 +1664,7 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
           }
           enabled={sectionEnabled('critical')}
           disabled={!criticalAvailable}
+          disabledTooltip="Critical Pager is only available in the mobile app. Browsers cannot deliver critical alerts."
           onToggle={(value) => {
             if (value) {
               setConfirmCritical(true);
@@ -1335,7 +1674,6 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
           }}
           expanded={expanded === 'critical'}
           onExpandToggle={() => toggleExpanded('critical')}
-          expandDisabled={!isGranted}
           onTest={testToken ? () => requestCriticalTest('push') : undefined}
           testing={sendingType === 'critical'}
           testDisabled={!criticalAvailable}
@@ -1345,29 +1683,18 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
               : `Critical Pager is not available on ${testTargetName}, so it cannot be tested. It requires the mobile app.`
           }
         >
+          {!criticalAvailable && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              <Typography variant="caption" sx={{ color: 'hsl(var(--muted-foreground))', lineHeight: 1.4 }}>
+                Critical Pager requires the Shuffle mobile app. Install it on your phone to receive
+                full-screen critical alerts that override silent mode.
+              </Typography>
+              <AppStoreBadges height={36} iosComingSoon />
+            </Box>
+          )}
+          {criticalAvailable && (
+            <>
           {renderTenantRoutingRow('critical')}
-
-          <SettingRow
-            label="Emergency siren"
-            hint="Plays escalating siren audio while ringing."
-            control={
-              <>
-                <Tooltip title="Play the siren audio in this browser tab only. No notification is sent." placement="left" arrow>
-                  <span>
-                    <Button variant="outlined" size="small" onClick={handleTestAudio} disabled={isPlayingTestSiren} sx={outlinedButtonSx}>
-                      {isPlayingTestSiren ? 'Playing' : 'Test'}
-                    </Button>
-                  </span>
-                </Tooltip>
-                <Switch
-                  checked={settings.sirenSoundEnabled}
-                  onChange={(e) => update({ sirenSoundEnabled: e.target.checked })}
-                  color="primary"
-                  size="small"
-                />
-              </>
-            }
-          />
 
           <SettingRow
             label="Vibration"
@@ -1376,6 +1703,7 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
               <Switch
                 checked={settings.vibrationEnabled}
                 onChange={(e) => update({ vibrationEnabled: e.target.checked })}
+                disabled={!criticalAvailable}
                 color="primary"
                 size="small"
               />
@@ -1390,6 +1718,7 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
                 <Select
                   value={settings.autoEscalateTimeoutSeconds || 60}
                   onChange={(e) => update({ autoEscalateTimeoutSeconds: Number(e.target.value) })}
+                  disabled={!criticalAvailable}
                   sx={{
                     height: 36,
                     fontSize: '0.85rem',
@@ -1410,13 +1739,6 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
             label="Test delivery"
             control={
               <>
-                <Tooltip title="Preview the incoming pager call screen locally in this tab. Nothing is sent to any device." placement="left" arrow>
-                  <span>
-                    <Button variant="outlined" size="small" onClick={() => requestCriticalTest('simulate')} disabled={!criticalAvailable} sx={outlinedButtonSx}>
-                      Simulate call
-                    </Button>
-                  </span>
-                </Tooltip>
                 {Boolean(testToken) && (
                   <Tooltip title={`Send a real critical pager push through the Shuffle API to ${testTargetName}.`} placement="left" arrow>
                     <span>
@@ -1424,7 +1746,7 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
                         variant="outlined"
                         size="small"
                         onClick={() => requestCriticalTest('push')}
-                        disabled={sendingType === 'critical' || !criticalAvailable}
+                        disabled={sendingType === 'critical' || !criticalAvailable || !controlsAvailable}
                         sx={outlinedButtonSx}
                       >
                         {sendingType === 'critical' ? 'Sending' : 'Send push'}
@@ -1435,130 +1757,152 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
               </>
             }
           />
+            </>
+          )}
         </NotificationSection>
 
-        {/* Agent Request */}
-        <NotificationSection
-          title="Agent Request"
-          description="Alerts when an AI agent needs your review or approval."
-          enabled={sectionEnabled('agent_request')}
-          disabled={!controlsAvailable}
-          onToggle={(value) => setSectionEnabled('agent_request', value)}
-          expanded={expanded === 'agent_request'}
-          onExpandToggle={() => toggleExpanded('agent_request')}
-          expandDisabled={!isGranted}
-          onTest={testToken ? () => handleTestRemotePush('agent_request') : undefined}
-          testing={sendingType === 'agent_request'}
-          testTooltip={`Send a real agent-request push to ${testTargetName} right now, exactly as an agent approval would arrive.`}
+        {/* Webhook notifications: URL field with copy and enable/disable inside it */}
+        <Box
+          sx={{
+            borderRadius: 2,
+            bgcolor: 'hsl(var(--muted) / 0.15)',
+            p: 2,
+          }}
         >
-          {renderTenantRoutingRow('agent_request')}
-
-          <SettingRow
-            label="Sound"
-            hint="Plays a short chime when an agent asks for input."
-            control={
-              <Switch
-                checked={settings.agentRequestSoundEnabled}
-                onChange={(e) => update({ agentRequestSoundEnabled: e.target.checked })}
-                color="primary"
-                size="small"
-              />
-            }
+          <TextField
+            value={selectedDevice?.webhook_url || ''}
+            placeholder={selectedDevice?.webhook_enabled ? 'Webhook is on but its URL is missing. Rotate to get a new one.' : webhookAvailable ? 'Click Enable to create a webhook URL' : 'Webhooks need a device running the mobile app'}
+            size="small"
+            fullWidth
+            disabled={!selectedDevice?.webhook_url}
+            aria-label="Webhook URL"
+            InputProps={{
+              readOnly: true,
+              sx: { fontFamily: 'monospace', fontSize: '0.8rem' },
+              endAdornment: (
+                <InputAdornment position="end" sx={{ pointerEvents: 'auto' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                    <Tooltip title="Copy the webhook URL" arrow>
+                      <span>
+                        <IconButton
+                          size="small"
+                          onClick={copyWebhookUrl}
+                          disabled={!selectedDevice?.webhook_url}
+                          aria-label="Copy webhook URL"
+                        >
+                          <Copy size={16} />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                    <Tooltip title="Rotate the webhook URL. The old URL stops working." arrow>
+                      <span>
+                        <IconButton
+                          size="small"
+                          onClick={() => setConfirmRotate(true)}
+                          disabled={!webhookAvailable || webhookBusy || !(selectedDevice?.webhook_url || selectedDevice?.webhook_enabled)}
+                          aria-label="Rotate webhook URL"
+                        >
+                          <RotateCw size={16} />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                    <Tooltip
+                      title={selectedDevice?.webhook_url ? 'How to send to this webhook' : 'A webhook URL is needed first.'}
+                      arrow
+                    >
+                      <span>
+                        <Button size="small" variant="outlined" onClick={() => setWebhookExampleOpen(true)}
+                          disabled={!selectedDevice?.webhook_url}
+                          sx={{ height: 26, minWidth: 0, px: 1.25, fontSize: '0.72rem', textTransform: 'none', borderColor: 'hsl(var(--border))', color: 'hsl(var(--foreground))' }}>
+                          Example
+                        </Button>
+                      </span>
+                    </Tooltip>
+                    <Tooltip
+                      title={
+                        !webhookAvailable
+                          ? 'Only devices running the mobile app can use a webhook.'
+                          : selectedDevice?.webhook_enabled
+                            ? 'Turns the webhook URL off.'
+                            : 'Turns the webhook URL on.'
+                      }
+                      arrow
+                    >
+                      <span>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => updateWebhook(!selectedDevice?.webhook_enabled)}
+                          disabled={!webhookAvailable || webhookBusy}
+                          sx={{
+                            height: 26,
+                            minWidth: 0,
+                            px: 1.25,
+                            fontSize: '0.72rem',
+                            textTransform: 'none',
+                            borderColor: 'hsl(var(--border))',
+                            color: 'hsl(var(--foreground))',
+                          }}
+                        >
+                          {webhookBusy ? 'Saving' : selectedDevice?.webhook_enabled ? 'Disable' : 'Enable'}
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  </Box>
+                </InputAdornment>
+              ),
+            }}
           />
+        </Box>
 
-          <SettingRow
-            label="Test delivery"
-            control={
-              <>
-                <Tooltip title="Show an agent-request alert locally in this tab. Nothing is sent to any device." placement="left" arrow>
-                  <span>
-                    <Button variant="outlined" size="small" onClick={handleSimulateAgentRequest} disabled={!testToken} sx={outlinedButtonSx}>
-                      Simulate
-                    </Button>
-                  </span>
-                </Tooltip>
-                {Boolean(testToken) && (
-                  <Tooltip title={`Send a real agent-request push through the Shuffle API to ${testTargetName}.`} placement="left" arrow>
-                    <span>
-                      <Button
-                        variant="outlined"
-                        size="small"
-                        onClick={() => handleTestRemotePush('agent_request')}
-                        disabled={sendingType === 'agent_request'}
-                        sx={outlinedButtonSx}
-                      >
-                        {sendingType === 'agent_request' ? 'Sending' : 'Send push'}
-                      </Button>
-                    </span>
-                  </Tooltip>
-                )}
-              </>
-            }
-          />
-        </NotificationSection>
-
-        {/* General Notifications */}
-        <NotificationSection
-          title="General Notifications"
-          description="Completed workflows, rotations, and reports."
-          enabled={sectionEnabled('general')}
-          disabled={!controlsAvailable}
-          onToggle={(value) => setSectionEnabled('general', value)}
-          expanded={expanded === 'general'}
-          onExpandToggle={() => toggleExpanded('general')}
-          expandDisabled={!isGranted}
-          onTest={testToken ? () => handleTestRemotePush('general') : undefined}
-          testing={sendingType === 'general'}
-          testTooltip={`Send a real general push to ${testTargetName} right now, exactly as a routine update would arrive.`}
-        >
-          {renderTenantRoutingRow('general')}
-
-          <SettingRow
-            label="Sound"
-            hint="Plays a short chime for informational updates."
-            control={
-              <Switch
-                checked={settings.generalSoundEnabled}
-                onChange={(e) => update({ generalSoundEnabled: e.target.checked })}
-                color="primary"
-                size="small"
-              />
-            }
-          />
-
-          <SettingRow
-            label="Test delivery"
-            control={
-              <>
-                <Tooltip title="Show a general notification locally in this tab. Nothing is sent to any device." placement="left" arrow>
-                  <span>
-                    <Button variant="outlined" size="small" onClick={handleSimulateGeneral} disabled={!testToken} sx={outlinedButtonSx}>
-                      Simulate
-                    </Button>
-                  </span>
-                </Tooltip>
-                {Boolean(testToken) && (
-                  <Tooltip title={`Send a real general push through the Shuffle API to ${testTargetName}.`} placement="left" arrow>
-                    <span>
-                      <Button
-                        variant="outlined"
-                        size="small"
-                        onClick={() => handleTestRemotePush('general')}
-                        disabled={sendingType === 'general'}
-                        sx={outlinedButtonSx}
-                      >
-                        {sendingType === 'general' ? 'Sending' : 'Send push'}
-                      </Button>
-                    </span>
-                  </Tooltip>
-                )}
-              </>
-            }
-          />
-        </NotificationSection>
       </Box>
 
 
+
+      <Dialog open={webhookExampleOpen} onClose={() => setWebhookExampleOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700 }}>Webhook example</DialogTitle>
+        <DialogContent>
+          <ApiCallViewer
+            title="Webhook example"
+            maskAuth={false}
+            noAuth
+            rawCurl={`curl -X POST '${selectedDevice?.webhook_url || '<webhook_url>'}' -H 'Content-Type: application/json' -d '{"title": "New login from an unknown location", "body": "A user signed in from a new country. Review the sign-in if this was not expected.", "type": "general", "severity": "low", "source": "Identity provider"}'`}
+          />
+          <Typography sx={{ mt: 1.5, fontSize: '0.8rem', color: 'hsl(var(--muted-foreground))' }}>
+            type: general | critical | agent_request
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button size="small" onClick={() => setWebhookExampleOpen(false)} sx={outlinedButtonSx}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={confirmRotate} onClose={() => setConfirmRotate(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700 }}>Rotate webhook URL?</DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ fontSize: '0.88rem' }}>
+            A new webhook URL will be created for this device and the current one will stop working
+            immediately. Anything still sending to the old URL will fail until it is updated.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button size="small" onClick={() => setConfirmRotate(false)} sx={outlinedButtonSx}>
+            Cancel
+          </Button>
+          <Button
+            size="small"
+            variant="contained"
+            color="warning"
+            onClick={() => {
+              setConfirmRotate(false);
+              updateWebhook(true, true);
+            }}
+            sx={{ height: 36, textTransform: 'none' }}
+          >
+            Rotate URL
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={confirmCritical} onClose={() => setConfirmCritical(false)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700 }}>Enable Critical Pager?</DialogTitle>
@@ -1619,6 +1963,36 @@ export const PagerNotificationSettings = ({ userInfo: userInfoProp }: PagerNotif
             sx={{ height: 36, textTransform: 'none' }}
           >
             {pendingCriticalTest === 'push' ? 'Send push' : 'Simulate'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(deleteTarget)} onClose={() => { if (!deletingDevice) { setDeleteTarget(null); setDeleteError(''); } }} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700 }}>Delete device?</DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ fontSize: '0.88rem' }}>
+            <strong>{deleteTarget?.device_name || 'This device'}</strong> will no longer receive
+            notifications. You can register it again later from that device.
+          </DialogContentText>
+          {deleteError && (
+            <Alert severity="error" sx={{ mt: 2, fontSize: '0.82rem' }}>
+              {deleteError}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button size="small" onClick={() => { setDeleteTarget(null); setDeleteError(''); }} disabled={deletingDevice} sx={outlinedButtonSx}>
+            Cancel
+          </Button>
+          <Button
+            size="small"
+            variant="contained"
+            color="error"
+            onClick={() => void handleDeleteDevice()}
+            disabled={deletingDevice}
+            sx={{ height: 36, textTransform: 'none' }}
+          >
+            {deletingDevice ? <CircularProgress size={16} color="inherit" /> : 'Delete'}
           </Button>
         </DialogActions>
       </Dialog>

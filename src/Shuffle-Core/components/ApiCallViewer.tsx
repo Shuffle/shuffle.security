@@ -2,12 +2,13 @@
  * ApiCallViewer — Standardized, compact API call inspector and test runner.
  * Used across App Integrations and Documentation.
  *
- * Supports switching between cURL, Python, HTTP, and JSON payload inspection,
- * live testing via Shuffle HTTP app, and collapsible JSON parsing via JsonView.
+ * Supports switching between cURL, Python and HTTP snippets, live testing via
+ * Shuffle HTTP app, and collapsible JSON parsing via JsonView.
  */
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { Box, Typography, Button, Chip, CircularProgress, Collapse, useTheme } from '@mui/material';
+import { Box, Typography, Button, Chip, CircularProgress, Collapse, IconButton, Tooltip, useTheme } from '@mui/material';
+import { Copy as CopyIcon } from 'lucide-react';
 import type { ShuffleHostProps } from '@/Shuffle-Core/host-props';
 import { API_CONFIG, getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { toast } from '@/Shuffle-Core/toast';
@@ -41,6 +42,13 @@ export interface ParsedCurl {
 
 export type SnippetLang = 'curl' | 'python' | 'http' | 'json';
 
+/**
+ * Testing runs the snippet through the cURL or Python runner, so only those two
+ * tabs can be executed. The HTTP tab is read-only.
+ */
+export const isTestableMode = (mode: SnippetLang): boolean =>
+  mode === 'curl' || mode === 'python';
+
 export interface ApiCallViewerProps extends ShuffleHostProps {
   /** Structured API call configuration */
   config?: ApiCallConfig;
@@ -48,6 +56,8 @@ export interface ApiCallViewerProps extends ShuffleHostProps {
   rawCurl?: string;
   /** Whether to mask the Authorization header value in display (default: true) */
   maskAuth?: boolean;
+  /** Never add an Authorization header, for URLs that carry their own secret (default: false) */
+  noAuth?: boolean;
   /** Initial selected tab mode (default: 'curl') */
   defaultMode?: SnippetLang;
   /** Title displayed in the header (default: 'API Call') */
@@ -571,7 +581,15 @@ function usePageDarkMode(
     return fallbackDark;
   }, [resolvedModeProp, themeScope, fallbackDark]);
 
-  const [isDark, setIsDark] = useState<boolean>(compute);
+  // Initialize without DOM reads so the first client render matches the SSR
+  // HTML (hydration); the effect below recomputes from the real DOM after
+  // mount.
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    if (resolvedModeProp === 'dark') return true;
+    if (resolvedModeProp === 'light') return false;
+    if (themeScope) return themeScope.isDark;
+    return fallbackDark;
+  });
 
   useEffect(() => {
     setIsDark(compute());
@@ -597,6 +615,7 @@ export const ApiCallViewer: React.FC<ApiCallViewerProps> = ({
   config,
   rawCurl,
   maskAuth = true,
+  noAuth = false,
   defaultMode = 'curl',
   title = 'API Call',
   theme: themeProp,
@@ -751,7 +770,7 @@ export const ApiCallViewer: React.FC<ApiCallViewerProps> = ({
       }
     }
 
-    if (!hasAuth && effectiveToken) {
+    if (!hasAuth && effectiveToken && !noAuth) {
       headers['Authorization'] = `Bearer ${effectiveToken}`;
     }
 
@@ -767,9 +786,7 @@ export const ApiCallViewer: React.FC<ApiCallViewerProps> = ({
     }
 
     return { method, url, headers, body: bodyObj, parsedJson };
-  }, [config, parsedCurlData, defaultBaseUrl, apiKey, orgId]);
-
-  const hasJsonBody = requestInfo.parsedJson !== null;
+  }, [config, parsedCurlData, defaultBaseUrl, apiKey, orgId, noAuth]);
 
   const generatedCode = useMemo(() => {
     return {
@@ -1020,7 +1037,7 @@ export const ApiCallViewer: React.FC<ApiCallViewerProps> = ({
 
         <Box sx={{ flex: 1 }} />
 
-        {/* Compact Segmented Switcher: cURL / Python / HTTP / JSON */}
+        {/* Compact Segmented Switcher: cURL / Python / HTTP */}
         <Box
           sx={{
             display: 'inline-flex',
@@ -1032,9 +1049,9 @@ export const ApiCallViewer: React.FC<ApiCallViewerProps> = ({
             borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.12)',
           }}
         >
-          {((['curl', 'python', 'http', ...(hasJsonBody ? ['json'] : [])] as SnippetLang[])).map((m) => {
+          {(['curl', 'python', 'http'] as SnippetLang[]).map((m) => {
             const active = mode === m;
-            const label = m === 'curl' ? 'cURL' : m === 'python' ? 'Python' : m === 'http' ? 'HTTP' : 'JSON';
+            const label = m === 'curl' ? 'cURL' : m === 'python' ? 'Python' : 'HTTP';
             return (
               <Box
                 key={m}
@@ -1121,40 +1138,47 @@ export const ApiCallViewer: React.FC<ApiCallViewerProps> = ({
         </Button>
 
         {/* Test runner button */}
-        <Button
-          size="small"
-          variant="contained"
-          disableElevation
-          onClick={handleRun}
-          disabled={isRunning}
-          sx={{
-            height: 22,
-            minWidth: 46,
-            px: 1.25,
-            fontSize: '0.65rem',
-            fontWeight: 600,
-            textTransform: 'none',
-            borderRadius: 1,
-            bgcolor: 'hsl(var(--primary))',
-            color: 'hsl(var(--primary-foreground))',
-            '&:hover': {
-              bgcolor: 'hsl(var(--primary) / 0.9)',
-            },
-            '&.Mui-disabled': {
-              bgcolor: 'hsl(var(--primary) / 0.5)',
-              color: 'hsl(var(--primary-foreground) / 0.8)',
-            },
-          }}
+        <Tooltip
+          title={isTestableMode(mode) ? '' : 'Testing is available for cURL and Python'}
+          disableHoverListener={isTestableMode(mode)}
         >
-          {isRunning ? (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-              <CircularProgress size={10} color="inherit" />
-              <span>Running</span>
-            </Box>
-          ) : (
-            'Test'
-          )}
-        </Button>
+          <Box component="span" sx={{ display: 'inline-flex' }}>
+            <Button
+              size="small"
+              variant="contained"
+              disableElevation
+              onClick={handleRun}
+              disabled={isRunning || !isTestableMode(mode)}
+              sx={{
+                height: 22,
+                minWidth: 46,
+                px: 1.25,
+                fontSize: '0.65rem',
+                fontWeight: 600,
+                textTransform: 'none',
+                borderRadius: 1,
+                bgcolor: 'hsl(var(--primary))',
+                color: 'hsl(var(--primary-foreground))',
+                '&:hover': {
+                  bgcolor: 'hsl(var(--primary) / 0.9)',
+                },
+                '&.Mui-disabled': {
+                  bgcolor: 'hsl(var(--primary) / 0.5)',
+                  color: 'hsl(var(--primary-foreground) / 0.8)',
+                },
+              }}
+            >
+              {isRunning ? (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <CircularProgress size={10} color="inherit" />
+                  <span>Running</span>
+                </Box>
+              ) : (
+                'Test'
+              )}
+            </Button>
+          </Box>
+        </Tooltip>
       </Box>
 
       {/* Main Body: Code or JSON Tree View */}
@@ -1474,23 +1498,24 @@ export const ApiCallViewer: React.FC<ApiCallViewerProps> = ({
                     px: 0.75,
                     minWidth: 0,
                     maxWidth: 220,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
+                    justifyContent: 'flex-start',
                     '&:hover': {
                       bgcolor: 'hsl(var(--primary) / 0.15)',
                       borderColor: 'hsl(var(--primary) / 0.45)',
                     },
                   }}
                 >
-                  {`Ask about "${responseAskPreview}"`}
+                  <Box component="span" sx={{ display: 'block', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    Ask about response
+                  </Box>
                 </Button>
               )}
 
               {responseOutput && (
-                <Button
+                <Tooltip title="Copy response" arrow>
+                <IconButton
                   size="small"
-                  variant="text"
+                  aria-label="Copy response"
                   onClick={() => {
                     try {
                       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -1502,20 +1527,14 @@ export const ApiCallViewer: React.FC<ApiCallViewerProps> = ({
                     }
                   }}
                   sx={{
-                    height: 20,
-                    fontSize: '0.62rem',
-                    fontWeight: 500,
-                    textTransform: 'none',
+                    p: 0.5,
                     color: 'hsl(var(--muted-foreground))',
-                    px: 0.75,
-                    minWidth: 0,
-                    '&:hover': {
-                      color: 'hsl(var(--foreground))',
-                    },
+                    '&:hover': { color: 'hsl(var(--foreground))' },
                   }}
                 >
-                  Copy
-                </Button>
+                  <CopyIcon size={14} />
+                </IconButton>
+                </Tooltip>
               )}
 
               <Button

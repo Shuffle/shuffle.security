@@ -273,6 +273,7 @@ export type { ExportReportDialogProps };
 export { DEFAULT_REPORT_SECTIONS } from "./components/dashboard/ExportReportDialog";
 export {
   REPORT_SECTIONS,
+  REPORT_GROUPS,
   visibleReportSections,
   buildSectionTable,
   drawTable,
@@ -282,6 +283,7 @@ export {
 export type {
   ReportSectionId,
   ReportSectionDef,
+  ReportGroupId,
   ReportTable,
   ReportContext,
   ReportPdfOptions,
@@ -415,6 +417,11 @@ export type {
   DocItem,
   CorrelationItem,
 } from "./components/SearchDialog";
+
+// Official App Store / Google Play badges — use anywhere the mobile app is linked.
+import { AppStoreBadges as AppStoreBadgesRaw } from "./components/AppStoreBadges";
+export const AppStoreBadges = withTheme(AppStoreBadgesRaw, "AppStoreBadges");
+export type { AppStoreBadgesProps } from "./components/AppStoreBadges";
 
 // Notification settings (device push, critical pager, agent requests, general
 // alerts) + on-call duty menu — usable anywhere in the platform.

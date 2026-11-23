@@ -23,12 +23,17 @@ export interface DevicePreferences {
 
 export interface NotificationDevice {
   id: string;
+  /** Region the device connection lives in (same values as tenant region_url). */
+  region?: string;
   token?: string;
   has_token?: boolean;
   push_registered?: boolean;
   platform?: string;
   device_name?: string;
   preferences?: Partial<DevicePreferences>;
+  webhook_enabled?: boolean;
+  webhook_token?: string;
+  webhook_url?: string;
 }
 
 const DEVICE_ID_KEY = 'shuffle_notification_device_id';
@@ -52,6 +57,25 @@ export const getLocalDeviceId = (): string => {
     return '';
   }
 };
+
+/** Adopts an already-registered device id as this browser's id, so it is recognized again. */
+export const adoptLocalDeviceId = (id: string): void => {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    localStorage.setItem(DEVICE_ID_KEY, id);
+  } catch {
+    // ignore storage failures
+  }
+};
+
+/** Finds the registered device that belongs to this browser: same stored id first, then same push token. */
+export const findLocalDevice = (
+  devices: NotificationDevice[],
+  localId: string,
+  pushToken?: string,
+): NotificationDevice | undefined =>
+  devices.find((d) => d.id === localId) ||
+  (pushToken ? devices.find((d) => d.token && d.token === pushToken) : undefined);
 
 export const getLocalDevicePlatform = (): string => {
   if (typeof window === 'undefined') return 'browser';
@@ -124,7 +148,16 @@ const extractDevices = (payload: unknown): NotificationDevice[] => {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((item): item is NotificationDevice => Boolean(item) && typeof item === 'object')
-    .filter((item) => Boolean(item.id || item.device_name));
+    .filter((item) => Boolean(item.id || item.device_name))
+    .map((item) => ({ ...item, webhook_url: item.webhook_url || buildDeviceWebhookUrl(item.webhook_token) }));
+};
+
+/** Builds a device webhook URL from its token: ${globalUrl}/api/v1/devices/webhook/${token}. */
+export const buildDeviceWebhookUrl = (token?: string): string | undefined => {
+  if (!token) return undefined;
+  const url = getApiUrl(`/api/v1/devices/webhook/${encodeURIComponent(token)}`);
+  if (/^https?:\/\//.test(url) || typeof window === 'undefined') return url;
+  return new URL(url, window.location.origin).toString();
 };
 
 /** Loads the registered notification devices from the current user via /api/v1/getsettings or /api/v1/getinfo. */
@@ -167,6 +200,19 @@ export const saveNotificationDevice = async (
   device: NotificationDevice,
 ): Promise<SaveDeviceResult> => {
   try {
+    // Saving replaces the stored device, so carry over its webhook when the
+    // caller did not send one. Otherwise re-registering wipes the webhook URL.
+    if (device.webhook_enabled === undefined && device.webhook_token === undefined) {
+      const stored = (await fetchNotificationDevices()).find((d) => d.id === device.id);
+      if (stored?.webhook_enabled || stored?.webhook_token) {
+        device = {
+          ...device,
+          webhook_enabled: stored.webhook_enabled,
+          webhook_token: stored.webhook_token,
+          webhook_url: stored.webhook_url,
+        };
+      }
+    }
     const response = await fetch(getApiUrl('/api/v1/updateuser'), {
       method: 'PUT',
       credentials: 'include',
@@ -180,6 +226,70 @@ export const saveNotificationDevice = async (
       return { success: true };
     }
     const data = await response.json().catch(() => ({}));
+    return { success: false, reason: data?.reason || `HTTP ${response.status}` };
+  } catch (error) {
+    return { success: false, reason: error instanceof Error ? error.message : 'Network error' };
+  }
+};
+
+/** Removes a device from the current user. */
+export const deleteNotificationDevice = async (
+  userId: string,
+  deviceId: string,
+): Promise<SaveDeviceResult> => {
+  try {
+    void userId;
+    const response = await fetch(getApiUrl(`/api/v1/users/devices/${encodeURIComponent(deviceId)}`), {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: {
+        ...getAuthHeader(),
+      },
+    });
+    if (response.ok) {
+      return { success: true };
+    }
+    const data = await response.json().catch(() => ({}));
+    return { success: false, reason: data?.reason || `HTTP ${response.status}` };
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : '';
+    return {
+      success: false,
+      reason: `the server could not be reached or rejected the request${raw ? ` (${raw})` : ''}. The delete endpoint may not be available on this server yet.`,
+    };
+  }
+};
+
+export interface DeviceWebhookResult {
+  success: boolean;
+  webhook_enabled?: boolean;
+  webhook_token?: string;
+  webhook_url?: string;
+  reason?: string;
+}
+
+/** Enables, disables or rotates the incoming notification webhook of a device. Device owner only. */
+export const setDeviceWebhook = async (
+  deviceId: string,
+  enabled: boolean,
+  regenerate = false,
+): Promise<DeviceWebhookResult> => {
+  try {
+    const response = await fetch(getApiUrl(`/api/v1/users/devices/${encodeURIComponent(deviceId)}/webhook`), {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ enabled, regenerate }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data?.success !== false) {
+      return {
+        success: true,
+        webhook_enabled: Boolean(data?.webhook_enabled),
+        webhook_token: data?.webhook_token,
+        webhook_url: data?.webhook_url || buildDeviceWebhookUrl(data?.webhook_token),
+      };
+    }
     return { success: false, reason: data?.reason || `HTTP ${response.status}` };
   } catch (error) {
     return { success: false, reason: error instanceof Error ? error.message : 'Network error' };

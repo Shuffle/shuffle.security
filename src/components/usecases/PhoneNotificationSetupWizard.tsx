@@ -47,6 +47,7 @@ import {
   OnCallUser,
 } from '@/Shuffle-Core/components/users/OnCallScheduleManager';
 import { AddUserDialog } from '@/Shuffle-Core/components/users/AddUserDialog';
+import { SHUFFLE_PLAY_STORE_URL } from '@/Shuffle-Core/components/AppStoreBadges';
 import {
   fetchNotificationDevices,
   saveNotificationDevice,
@@ -55,6 +56,8 @@ import {
   getLocalDevicePlatform,
   resolveDevicePreferences,
   NotificationDevice,
+  findLocalDevice,
+  adoptLocalDeviceId,
 } from '@/Shuffle-Core/services/notificationDevices';
 import {
   testPagerCall,
@@ -148,16 +151,38 @@ export const PhoneNotificationSetupWizard: React.FC<PhoneNotificationSetupWizard
     try {
       const granted = await requestNotificationPermissions();
       if (!granted) {
-        toast.error('Notification permission denied', {
-          description: 'Please enable notifications in your browser or mobile OS settings.',
+        // The native app registers push itself; if this device already has a token, it worked.
+        const already = findLocalDevice(await fetchNotificationDevices(), getLocalDeviceId(), getPagerSettings().pushToken || undefined);
+        if (already?.token) {
+          const uid = userInfo?.id || (users && users[0]?.id);
+          const res = typeof uid === 'string' && uid
+            ? await saveNotificationDevice(uid, { ...already, preferences: resolveDevicePreferences(already) })
+            : { success: false, reason: 'Sign in to register this device.' };
+          if (res.success) toast.success('This device is registered for push notifications.');
+          else toast.error('Failed to register device', { description: res.reason });
+          await loadDevices();
+          return;
+        }
+        const blocked = typeof Notification !== 'undefined' && Notification.permission === 'denied';
+        toast.error(blocked ? 'Notifications are blocked' : 'Notifications are not allowed yet', {
+          description: blocked
+            ? 'Allow notifications for this site in your browser or phone settings, then try again.'
+            : undefined,
+          action: { label: blocked ? 'Try again' : 'Allow', onClick: () => void handleRegisterCurrentDevice() },
         });
         return;
       }
+      // Reuse this browser's existing registration (matched by id or push token)
+      // so registering again never creates a duplicate device.
+      const pushToken = getPagerSettings().pushToken || '';
+      const registered = await fetchNotificationDevices();
+      const existing = findLocalDevice(registered, getLocalDeviceId(), pushToken || undefined);
+      if (existing?.id) adoptLocalDeviceId(existing.id);
       const localDev: NotificationDevice = {
-        id: getLocalDeviceId(),
+        id: existing?.id || getLocalDeviceId(),
         device_name: getLocalDeviceName(),
         platform: getLocalDevicePlatform(),
-        token: getPagerSettings().pushToken || '',
+        token: pushToken,
         preferences: resolveDevicePreferences(),
       };
       const currentUserId = userInfo?.id || (users && users[0]?.id);
@@ -959,19 +984,15 @@ export const PhoneNotificationSetupWizard: React.FC<PhoneNotificationSetupWizard
               </Box>
             </Box>
 
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={1} alignItems="center">
               <Chip
-                label="iOS App Store"
-                component="a"
-                href="https://apps.apple.com"
-                target="_blank"
-                clickable
-                sx={{ fontSize: '0.75rem', bgcolor: 'hsl(var(--muted))', color: 'hsl(var(--foreground))' }}
+                label="iOS App Store — coming soon"
+                sx={{ fontSize: '0.75rem', bgcolor: 'hsl(var(--muted))', color: 'hsl(var(--muted-foreground))' }}
               />
               <Chip
                 label="Google Play"
                 component="a"
-                href="https://play.google.com"
+                href={SHUFFLE_PLAY_STORE_URL}
                 target="_blank"
                 clickable
                 sx={{ fontSize: '0.75rem', bgcolor: 'hsl(var(--muted))', color: 'hsl(var(--foreground))' }}

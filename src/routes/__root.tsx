@@ -128,7 +128,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { name: "author", content: "Shuffle Security" },
       { name: "robots", content: "index, follow" },
-      { name: "theme-color", content: "#FF6600" },
+      { name: "theme-color", content: "#1a1a1a" },
       { name: "google-site-verification", content: "vLSnl-3IrXafKlglMz1T_LjnYu55mIdalktw88-cEZU" },
       { name: "google-site-verification", content: "XurySgWyZ4XH_J6GfrhvD167TYueG3DgElpwf0NOcXs" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
@@ -346,6 +346,26 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
       setTimeout(() => setCopied(false), 3000);
     }
   };
+
+  const rawMessage = error instanceof Error ? error.message : String(error ?? "");
+  const isLoadFailure = /failed to fetch|networkerror|load failed|dynamically imported module|importing a module script|loading chunk|network request failed/i.test(rawMessage);
+
+  if (isLoadFailure) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-6">
+        <div className="w-full max-w-sm p-8 text-center rounded-2xl border border-border bg-card">
+          <h1 className="mb-2 text-xl font-bold text-foreground">Page could not load</h1>
+          <p className="mb-6 text-sm text-muted-foreground">Check your connection and try again.</p>
+          <button
+            className="w-full h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90"
+            onClick={() => window.location.reload()}
+          >
+            Reload
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-6">

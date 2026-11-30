@@ -445,6 +445,7 @@ declare module '@mui/icons-material' {
   export const Notifications: React.FC<any>;
   export const NotificationsActive: React.FC<any>;
   export const NotificationsOff: React.FC<any>;
+  export const PhoneIphone: React.FC<any>;
 }
 
 declare module '@mui/icons-material/*';

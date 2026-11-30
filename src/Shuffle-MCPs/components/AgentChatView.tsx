@@ -32,6 +32,7 @@ import {
   describeStep,
   formatDuration,
   getAnswersFromModelReplies,
+  getApprovalPreview,
   getAppsNeedingAuth,
   getCalloutTone,
   getChangedNodeIds,
@@ -43,6 +44,7 @@ import {
   getNodeLabels,
   getField,
   getQuickReplies,
+  quickReplyLabel,
   getResult,
   getRunIdleSeconds,
   getRunNodes,
@@ -51,7 +53,6 @@ import {
   getStepStatus,
   getWorkflowProblems,
   getWorkflowRuns,
-  humanize,
   isAction,
   isAppliedRevert,
   isAsk,
@@ -279,7 +280,6 @@ const chatMotionSx = {
   '@keyframes chatReveal': { from: { maskPosition: '0 100%', WebkitMaskPosition: '0 100%' }, to: { maskPosition: '0 0', WebkitMaskPosition: '0 0' } },
   '@keyframes chatShimmer': { from: { backgroundPosition: '100% 0' }, to: { backgroundPosition: '-100% 0' } },
   '@keyframes chatPulse': { '50%': { opacity: 0.3 } },
-  '@keyframes chatDraw': { to: { strokeDashoffset: 0 } },
   '@media (prefers-reduced-motion: reduce)': { '& *': { animation: 'none !important', transition: 'none !important' } },
 };
 const enterSx = { animation: `chatItemIn 260ms ${EASE_OUT} both` };
@@ -308,6 +308,99 @@ const shortFailure = (text: string) => {
 };
 const stepId = (decision: ChatDecision) => decision.run_details?.id || `${decision.i}`;
 const stepKind = (decision: ChatDecision) => `${(decision.tool || '').toLowerCase()}|${(decision.action || '').toLowerCase()}`;
+
+// ── Approval card ──
+// A held step shown as what it will do: an action-specific preview, what approving covers, and the
+// exact parameters on request. Content comes from getApprovalPreview; old backends get the field rows.
+const approvalRowsSx = { display: 'grid', gridTemplateColumns: 'minmax(56px, max-content) minmax(0, 1fr)', columnGap: 1.5, rowGap: 0.5 } as const;
+const approvalLabelSx = { ...mutedSx, lineHeight: 1.55 };
+const approvalEyebrowSx = { ...mutedSx, fontSize: '0.6875rem', fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase' } as const;
+const approvalScrollSx = { whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowY: 'auto' } as const;
+const APPROVAL_SECRET_FIELD = /pass(word)?|secret|token|api[_-]?key|authori[sz]ation|cookie|private[_-]?key|credential/i;
+
+const ApprovalCard: React.FC<{ decision: ChatDecision; label: string; busy: boolean; onAnswer: (approve: boolean) => void }> = ({ decision, label, busy, onAnswer }) => {
+  const [showParameters, setShowParameters] = useState(false);
+  const preview = useMemo(() => getApprovalPreview(decision, label), [decision, label]);
+  const destructive = preview.kind === 'destructive';
+  const parameters = (decision.fields || []).filter((field) => field?.key && field.key !== 'approve');
+  const hasPreview = preview.rows.length > 0 || Boolean(preview.text) || preview.code !== undefined;
+
+  return (
+    <Box
+      role="group"
+      aria-label={`Approval needed: ${preview.title}`}
+      sx={{ my: 1.25, border: '1px solid', borderColor: destructive ? 'hsl(var(--destructive) / 0.5)' : 'hsl(var(--border))', borderRadius: '12px', bgcolor: 'hsl(var(--card))', flexShrink: 0, ...enterSx }}
+    >
+      <Box sx={{ px: 1.5, pt: 1.25, pb: 1 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
+          <Typography sx={approvalEyebrowSx}>Approval needed</Typography>
+          <Typography sx={{ ...mutedSx, ...(destructive ? { color: 'hsl(var(--destructive))' } : {}) }}>{preview.app} · {preview.kindLabel}</Typography>
+        </Box>
+        <Typography sx={{ ...textSx, fontWeight: 600, mt: 0.5 }}>{preview.title}</Typography>
+        {decision.reason && <Typography sx={{ ...mutedSx, mt: 0.25, lineHeight: 1.5 }}>{decision.reason}</Typography>}
+      </Box>
+
+      {preview.note && (
+        <Box sx={{ mx: 1.5, mb: 1, px: 1.25, py: 0.75, borderLeft: `2px solid ${WARNING_COLOR}`, borderRadius: '0 6px 6px 0', bgcolor: 'hsl(var(--muted) / 0.4)' }}>
+          <Typography sx={textSx}>{preview.note}</Typography>
+        </Box>
+      )}
+
+      {hasPreview && (
+        <Box sx={{ mx: 1.5, mb: 1.25, p: 1.25, borderRadius: '8px', border: '1px solid hsl(var(--border) / 0.6)', bgcolor: 'hsl(var(--muted) / 0.35)' }}>
+          {preview.rows.length > 0 && (
+            <Box sx={approvalRowsSx}>
+              {preview.rows.map((row, index) => (
+                <React.Fragment key={`${row.label}-${index}`}>
+                  <Typography sx={approvalLabelSx}>{row.label}</Typography>
+                  <Typography sx={{ ...textSx, wordBreak: 'break-word' }}>{row.value}</Typography>
+                </React.Fragment>
+              ))}
+            </Box>
+          )}
+          {preview.text && (
+            <Typography sx={{ ...textSx, ...approvalScrollSx, color: 'hsl(var(--muted-foreground))', maxHeight: 120, ...(preview.rows.length > 0 ? { mt: 1, pt: 1, borderTop: '1px solid hsl(var(--border) / 0.6)' } : {}) }}>
+              {preview.text}
+            </Typography>
+          )}
+          {preview.code !== undefined && (
+            <Box component="pre" sx={{ ...approvalScrollSx, m: 0, fontFamily: 'monospace', fontSize: '0.75rem', lineHeight: 1.5, color: 'hsl(var(--foreground))', maxHeight: 200 }}>
+              {preview.code || '(no code)'}
+            </Box>
+          )}
+        </Box>
+      )}
+
+      <Box sx={{ px: 1.5, py: 1, borderTop: '1px solid hsl(var(--border))', display: 'flex', flexDirection: 'column', gap: 1 }}>
+        {(preview.covers || destructive) && (
+          <Box sx={approvalRowsSx}>
+            <Typography sx={approvalLabelSx}>Covers</Typography>
+            <Typography sx={{ ...textSx, fontSize: '0.75rem' }}>{preview.covers || 'This one call only.'}</Typography>
+          </Box>
+        )}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Button size="small" variant="contained" disabled={busy} onClick={() => onAnswer(true)} sx={primaryActionButtonSx}>{preview.approveLabel}</Button>
+          <Button size="small" variant="outlined" disabled={busy} onClick={() => onAnswer(false)} sx={outlinedActionButtonSx}>Deny</Button>
+          {parameters.length > 0 && (
+            <Button size="small" onClick={() => setShowParameters((shown) => !shown)} aria-expanded={showParameters} sx={{ ...linkButtonSx, ml: 'auto' }}>
+              {showParameters ? 'Hide parameters' : 'Show parameters'}
+            </Button>
+          )}
+        </Box>
+        {/* Exactly what will be sent, so the approval is an informed one */}
+        <Collapse in={showParameters} unmountOnExit>
+          <Box component="pre" sx={{ ...mutedSx, ...approvalScrollSx, m: 0, p: 1, borderRadius: '8px', bgcolor: 'hsl(var(--muted) / 0.4)', fontFamily: 'monospace', maxHeight: 200 }}>
+            {[`${decision.tool} / ${decision.action}`, ...parameters.map((field) => {
+              const value = typeof field.value === 'string' ? field.value : JSON.stringify(field.value);
+              if (APPROVAL_SECRET_FIELD.test(field.key || '')) return `${field.key}: (hidden)`;
+              return `${field.key}: ${value.length > 300 ? `${value.slice(0, 300)}...` : value}`;
+            })].join('\n')}
+          </Box>
+        </Collapse>
+      </Box>
+    </Box>
+  );
+};
 
 const runNodeLabel: Record<string, string> = { done: 'Done', failed: 'Failed', skipped: 'Skipped', running: 'Running', waiting: 'Waiting', 'not run': 'Not run' };
 
@@ -396,182 +489,6 @@ const RunCard: React.FC<{
       {onOpen && (
         <Button size="small" disableRipple onClick={onOpen} sx={{ ...linkButtonSx, mt: 0.75 }}>Open in debug view</Button>
       )}
-    </Box>
-  );
-};
-
-// ── Workflow preview ──
-// The saved workflow drawn top to bottom with each node's app image, shown when the
-// agent finishes a chat that changed it. Read from the workflow itself so it always
-// matches what was built, not what the agent says it built.
-const PREVIEW_NODE_W = 176;
-const PREVIEW_NODE_H = 40;
-const PREVIEW_GAP_X = 14;
-const PREVIEW_GAP_Y = 30;
-
-type PreviewNode = { id: string; label: string; app: string; image: string; trigger: boolean; x: number; y: number; depth: number };
-type PreviewEdge = { from: PreviewNode; to: PreviewNode };
-
-/** Layered layout: depth is the longest path from a node with no parents; each layer is centered. */
-const layoutWorkflowPreview = (workflow: BackendJson): { nodes: PreviewNode[]; edges: PreviewEdge[]; width: number; height: number } => {
-  const raw: BackendJson[] = [
-    ...((workflow?.triggers || []) as BackendJson[]).map((t) => ({ ...t, isTrigger: true })),
-    ...((workflow?.actions || []) as BackendJson[]),
-  ].filter((n) => n?.id);
-  const ids = new Set(raw.map((n) => String(n.id)));
-  const allLinks = ((workflow?.branches || []) as BackendJson[])
-    .map((b) => [String(b?.source_id || ''), String(b?.destination_id || '')])
-    .filter(([s, d]) => ids.has(s) && ids.has(d) && s !== d);
-
-  // Drop loop-back edges (DFS from triggers and the start node first), so a loop can't push the trigger down
-  const out: Record<string, string[]> = {};
-  allLinks.forEach(([s, d]) => { (out[s] ||= []).push(d); });
-  const state: Record<string, 1 | 2> = {};
-  const back = new Set<string>();
-  const visit = (id: string) => {
-    state[id] = 1;
-    (out[id] || []).forEach((next) => {
-      if (state[next] === 1) back.add(`${id}>${next}`);
-      else if (!state[next]) visit(next);
-    });
-    state[id] = 2;
-  };
-  [...raw.filter((n) => n.isTrigger), ...raw.filter((n) => n.id === workflow?.start), ...raw].forEach((n) => { if (!state[n.id]) visit(n.id); });
-  const links = allLinks.filter(([s, d]) => !back.has(`${s}>${d}`));
-
-  const depth: Record<string, number> = {};
-  raw.forEach((n) => { depth[n.id] = 0; });
-  // Longest path over the now loop-free graph; capped at node count as a safety net
-  for (let round = 0; round < raw.length; round += 1) {
-    let changed = false;
-    links.forEach(([s, d]) => {
-      if (depth[d] < depth[s] + 1 && depth[s] + 1 < raw.length) { depth[d] = depth[s] + 1; changed = true; }
-    });
-    if (!changed) break;
-  }
-
-  const layers: BackendJson[][] = [];
-  raw.forEach((n) => { (layers[depth[n.id]] ||= []).push(n); });
-  const compact = layers.filter(Boolean);
-  const widest = Math.max(1, ...compact.map((layer) => layer.length));
-  const width = widest * PREVIEW_NODE_W + (widest - 1) * PREVIEW_GAP_X;
-  const byId: Record<string, PreviewNode> = {};
-  const nodes: PreviewNode[] = [];
-  compact.forEach((layer, row) => {
-    const layerWidth = layer.length * PREVIEW_NODE_W + (layer.length - 1) * PREVIEW_GAP_X;
-    layer.forEach((n, col) => {
-      const node: PreviewNode = {
-        id: String(n.id),
-        label: humanize(n.label || n.name || n.app_name) || 'Step',
-        app: humanize(n.app_name || n.name || ''),
-        image: String(n.large_image || n.image || ''),
-        trigger: !!n.isTrigger,
-        x: (width - layerWidth) / 2 + col * (PREVIEW_NODE_W + PREVIEW_GAP_X),
-        y: row * (PREVIEW_NODE_H + PREVIEW_GAP_Y),
-        depth: row,
-      };
-      byId[node.id] = node;
-      nodes.push(node);
-    });
-  });
-  const edges = links.map(([s, d]) => ({ from: byId[s], to: byId[d] })).filter((e) => e.from && e.to && e.to.y > e.from.y);
-  const height = compact.length * PREVIEW_NODE_H + Math.max(0, compact.length - 1) * PREVIEW_GAP_Y;
-  return { nodes, edges, width, height };
-};
-
-const WorkflowPreview: React.FC<{
-  workflowId: string;
-  /** Changes whenever the agent edits the workflow, so the preview reloads */
-  version: string;
-  onSelectNode?: (nodeId: string) => void;
-  /** Called once the preview has drawn, so the chat can bring it into view */
-  onShown?: () => void;
-  resolveUrl: (path: string) => string;
-  resolveHeaders: () => Record<string, string>;
-}> = ({ workflowId, version, onSelectNode, onShown, resolveUrl, resolveHeaders }) => {
-  const [workflow, setWorkflow] = useState<BackendJson>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch(resolveUrl(`/api/v1/workflows/${workflowId}`), { credentials: 'include', headers: { ...resolveHeaders() } })
-      .then((resp) => (resp.ok ? resp.json() : null))
-      .then((data) => { if (!cancelled && data?.id) setWorkflow(data); })
-      .catch(() => { /* No preview: the chat and the canvas still show the workflow */ });
-    return () => { cancelled = true; };
-    // The resolvers are new functions on every render; refetch only when the workflow changes
-  }, [workflowId, version]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const layout = useMemo(() => (workflow ? layoutWorkflowPreview(workflow) : null), [workflow]);
-  useEffect(() => {
-    if (layout?.nodes.length) onShown?.();
-  }, [layout]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!layout || layout.nodes.length === 0) return null;
-  const { nodes, edges, width, height } = layout;
-
-  return (
-    <Box sx={{ my: 1.5, border: '1px solid hsl(var(--border))', borderRadius: '12px', bgcolor: 'hsl(var(--card, var(--background)))', overflow: 'hidden', ...enterSx }}>
-      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, px: 1.5, py: 1.125, borderBottom: '1px solid hsl(var(--border))' }}>
-        <Typography noWrap sx={{ ...textSx, fontWeight: 600, flex: 1, minWidth: 0 }}>{humanize(workflow?.name) || 'Workflow'}</Typography>
-        <Typography sx={{ ...mutedSx, flexShrink: 0 }}>{nodes.length} step{nodes.length === 1 ? '' : 's'}</Typography>
-      </Box>
-      <Box sx={{
-        overflowX: 'auto', px: 2, py: 2,
-        backgroundImage: 'radial-gradient(hsl(var(--muted-foreground) / 0.18) 1px, transparent 1px)', backgroundSize: '14px 14px',
-      }}>
-        <Box sx={{ position: 'relative', width, height, mx: 'auto' }}>
-          <Box component="svg" width={width} height={height} aria-hidden sx={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
-            {edges.map(({ from, to }) => {
-              const x1 = from.x + PREVIEW_NODE_W / 2;
-              const y1 = from.y + PREVIEW_NODE_H;
-              const x2 = to.x + PREVIEW_NODE_W / 2;
-              const y2 = to.y;
-              const mid = (y1 + y2) / 2;
-              return (
-                <Box
-                  component="path"
-                  key={`${from.id}-${to.id}`}
-                  d={`M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`}
-                  pathLength={1}
-                  sx={{
-                    fill: 'none', stroke: 'hsl(var(--muted-foreground) / 0.5)', strokeWidth: 1.25,
-                    strokeDasharray: 1, strokeDashoffset: 1,
-                    animation: `chatDraw 420ms ease-out ${120 + to.depth * 90}ms forwards`,
-                  }}
-                />
-              );
-            })}
-          </Box>
-          {nodes.map((node) => (
-            <ButtonBase
-              key={node.id}
-              onClick={onSelectNode ? () => onSelectNode(node.id) : undefined}
-              disabled={!onSelectNode}
-              title={node.app && node.app !== node.label ? `${node.label} (${node.app})` : node.label}
-              sx={{
-                position: 'absolute', left: node.x, top: node.y, width: PREVIEW_NODE_W, height: PREVIEW_NODE_H,
-                display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 1, px: 1, textAlign: 'left',
-                border: '1px solid hsl(var(--border))', borderRadius: node.trigger ? '20px' : '10px', bgcolor: 'hsl(var(--background))',
-                boxShadow: '0 1px 2px hsl(0 0% 0% / 0.12)', transition: 'border-color 150ms, transform 150ms',
-                animation: `chatItemIn 280ms ${EASE_OUT} ${node.depth * 90}ms both`,
-                '&:hover, &.Mui-focusVisible': { borderColor: 'hsl(var(--foreground) / 0.35)', transform: 'translateY(-1px)' },
-                '&.Mui-disabled': { opacity: 1 },
-              }}
-            >
-              {node.image ? (
-                <Box component="img" src={node.image} alt="" sx={{ width: 22, height: 22, borderRadius: '6px', objectFit: 'contain', flexShrink: 0 }} />
-              ) : (
-                <Box sx={{
-                  width: 22, height: 22, borderRadius: '6px', flexShrink: 0, display: 'grid', placeItems: 'center',
-                  bgcolor: 'hsl(var(--muted))', ...mutedSx, fontWeight: 600,
-                }}>
-                  {(node.app || node.label).charAt(0).toUpperCase()}
-                </Box>
-              )}
-              <Typography noWrap sx={{ ...textSx, fontSize: '0.75rem', minWidth: 0 }}>{node.label}</Typography>
-            </ButtonBase>
-          ))}
-        </Box>
-      </Box>
     </Box>
   );
 };
@@ -1156,14 +1073,13 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
       const { label } = describeStep(waitingApproval, labels);
       const approvalId = waitingApproval.run_details.id;
       return (
-        <Box sx={{ my: 1.25, p: 1.5, border: '1px solid hsl(var(--border))', borderRadius: '12px', bgcolor: 'hsl(var(--muted) / 0.25)', ...enterSx }}>
-          <Typography sx={textSx}>The agent wants to: {label}</Typography>
-          {waitingApproval.reason && <Typography sx={{ ...mutedSx, mt: 0.5 }}>{waitingApproval.reason}</Typography>}
-          <Box sx={{ display: 'flex', gap: 1, mt: 1.25 }}>
-            <Button size="small" variant="contained" disabled={busy} onClick={() => onSubmit(approvalId, { approve: 'true' })} sx={primaryActionButtonSx}>Approve</Button>
-            <Button size="small" variant="outlined" disabled={busy} onClick={() => onSubmit(approvalId, { approve: 'false' })} sx={outlinedActionButtonSx}>Deny</Button>
-          </Box>
-        </Box>
+        <ApprovalCard
+          key={approvalId}
+          decision={waitingApproval}
+          label={label}
+          busy={busy}
+          onAnswer={(approve) => onSubmit(approvalId, { approve: approve ? 'true' : 'false' })}
+        />
       );
     }
     if (!waitingQuestion) return null;
@@ -1189,7 +1105,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
         {replies.length > 0 && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
             {replies.map((reply) => (
-              <Button key={reply} size="small" variant="outlined" onClick={() => send(reply)} sx={replySx}>{reply}</Button>
+              <Button key={reply} size="small" variant="outlined" onClick={() => send(reply)} sx={replySx} title={reply}>{quickReplyLabel(reply)}</Button>
             ))}
           </Box>
         )}
@@ -1639,20 +1555,22 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
           </Box>
         )}
         {renderWaiting()}
-        {showWorkflowPreview && (
-          <WorkflowPreview
-            workflowId={previewWorkflowId}
-            version={`${executionId}:${workflowEdits}`}
-            onSelectNode={workflowId ? focusNode : undefined}
-            onShown={() => {
-              const scroller = threadRef.current;
-              if (scroller && !composerContainer && atBottomRef.current) {
-                scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
-              }
+        {showWorkflowPreview && !workflowId && (
+          <Button
+            variant="outlined"
+            size="small"
+            disableRipple
+            onClick={() => {
+              // Opens the workflow with this chat in its agent panel; the chat is in the workflow's history from here on
+              const auth = String((execution as { authorization?: unknown } | undefined)?.authorization || '');
+              const target = `/workflows/${previewWorkflowId}?agent_execution_id=${encodeURIComponent(executionId)}${auth ? `&agent_authorization=${encodeURIComponent(auth)}` : ''}`;
+              if (onOpenPage) onOpenPage(target);
+              else window.location.assign(target);
             }}
-            resolveUrl={resolveUrl}
-            resolveHeaders={resolveHeaders}
-          />
+            sx={{ my: 1.5, textTransform: 'none', borderRadius: '10px', ...enterSx }}
+          >
+            Go to Workflow
+          </Button>
         )}
         {renderSummary()}
         {renderResourceLinks()}

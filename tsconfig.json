@@ -36,7 +36,9 @@
       "@shuffleio/shuffle-mcps": ["./src/Shuffle-MCPs/index.ts"],
       "@shuffleio/shuffle-mcps/*": ["./src/Shuffle-MCPs/*"],
       "@shuffleio/shuffle-core": ["./src/Shuffle-Core/index.tsx"],
-      "@shuffleio/shuffle-core/*": ["./src/Shuffle-Core/*"]
+      "@shuffleio/shuffle-core/*": ["./src/Shuffle-Core/*"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
     }
   }
 }

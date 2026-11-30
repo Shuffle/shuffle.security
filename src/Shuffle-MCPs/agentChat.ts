@@ -25,6 +25,9 @@ export type ChatDecision = {
     started_at?: number;
     completed_at?: number;
     raw_response?: string;
+    /** Set by newer backends on a held builder step: what approving it covers for the rest of the chat */
+    approval_scope?: string;
+    approval_covers?: string;
   };
 };
 
@@ -696,6 +699,9 @@ export const buildChatThread = ({
 export const asksForApproval = (question?: string | null) =>
   /\b(confirm|proceed|approve|go ahead|shall i|should i|would you like|do you want|ok to)\b/i.test(question || '');
 
+/** Button text for a quick reply. Display only: the full reply is what gets sent. */
+export const quickReplyLabel = (reply: string) => (reply.length > 60 ? `${reply.substring(0, 57)}...` : reply);
+
 /** One-click replies: the numbered options the agent listed, or Yes/No. */
 export const getQuickReplies = (question?: string | null): string[] => {
   const text = (question || '').trim();
@@ -705,7 +711,8 @@ export const getQuickReplies = (question?: string | null): string[] => {
     .map((line) => line.match(/^\s*(\d+)[.)]\s+(.+)$/))
     .filter((match): match is RegExpMatchArray => !!match)
     .map((match) => match[2].replace(/\*\*/g, '').trim());
-  if (options.length >= 2 && options.length <= 6) return options.map((option) => (option.length > 60 ? `${option.substring(0, 57)}...` : option));
+  // Full text: the reply is sent as the answer, so only the button label may be shortened (quickReplyLabel)
+  if (options.length >= 2 && options.length <= 6) return options;
 
   const lastSentence = text.split(/(?<=[.!?])\s+/).pop() || '';
   if (/\?\s*$/.test(lastSentence) && /^(should|do|does|can|could|would|will|is|are|shall|may|want)\b/i.test(lastSentence.trim())) return ['Yes', 'No'];
@@ -772,4 +779,168 @@ export const getRunNodes = (execution: BackendJson): RunNode[] => {
 export const getRunIdleSeconds = (execution: BackendJson, nowMs: number): number => {
   const times = [toSeconds(execution?.started_at), ...((execution?.results || []) as BackendJson[]).map((r) => toSeconds(r?.completed_at))].filter(Boolean);
   return times.length ? nowMs / 1000 - Math.max(...times) : 0;
+};
+
+// ── Approval previews ──
+// What a held step will do, built only from its own fields, for the approval card. The kind comes
+// from the backend's approval scope (read, write, destructive, code, http, run, exact); older
+// backends send none, and the card falls back to the step's fields.
+
+export type ApprovalKind = 'read' | 'write' | 'destructive' | 'code' | 'http' | 'run' | 'exact' | 'unknown';
+export type ApprovalRow = { label: string; value: string };
+export type ApprovalPreview = {
+  kind: ApprovalKind;
+  /** What will happen, in plain words */
+  title: string;
+  app: string;
+  /** Short label for the kind, e.g. "Read access" */
+  kindLabel: string;
+  rows: ApprovalRow[];
+  /** Message or body text */
+  text?: string;
+  code?: string;
+  /** A warning from the backend, e.g. the last attempt timed out */
+  note?: string;
+  /** What approving covers for the rest of the chat */
+  covers?: string;
+  approveLabel: string;
+};
+
+const APPROVAL_KIND_LABELS: Record<ApprovalKind, string> = {
+  read: 'Read access', write: 'Makes changes', destructive: 'Deletes data', code: 'Runs code',
+  http: 'Web request', run: 'Runs the workflow', exact: 'One call', unknown: 'Needs approval',
+};
+const APPROVAL_SECRET_KEY = /pass(word)?|secret|token|api[_-]?key|authori[sz]ation|cookie|private[_-]?key|credential/i;
+const APPROVAL_SKIP_FIELDS = new Set(['approve', 'headers', 'ssl_verify', 'to_file', 'queries']);
+const APPROVAL_VALUE_LIMIT = 240;
+
+const approvalValueText = (value: unknown): string => {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > APPROVAL_VALUE_LIMIT ? `${text.slice(0, APPROVAL_VALUE_LIMIT)}...` : text;
+};
+
+const decodeBase64Text = (value: string): string | null => {
+  try {
+    const normalized = value.replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(normalized + '='.repeat((4 - (normalized.length % 4)) % 4));
+    return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+};
+
+const decodeQuotedPrintable = (value: string) =>
+  value.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+
+// "=?UTF-8?B?...?=" and "=?UTF-8?Q?...?=" header words
+const decodeHeaderWords = (value: string) =>
+  value.replace(/=\?[^?]+\?([BQ])\?([^?]*)\?=/gi, (whole, encoding: string, text: string) =>
+    encoding.toUpperCase() === 'B' ? decodeBase64Text(text) ?? whole : decodeQuotedPrintable(text.replace(/_/g, ' ')));
+
+const splitMimePart = (part: string): { headers: Record<string, string>; body: string } => {
+  const split = part.search(/\r?\n\r?\n/);
+  const head = split >= 0 ? part.slice(0, split) : part;
+  const headers: Record<string, string> = {};
+  head.replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/).forEach((line) => {
+    const colon = line.indexOf(':');
+    if (colon > 0) headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+  });
+  return { headers, body: split >= 0 ? part.slice(split).trim() : '' };
+};
+
+const decodeMimeBody = (headers: Record<string, string>, body: string): string => {
+  const encoding = (headers['content-transfer-encoding'] || '').toLowerCase();
+  const decoded = encoding === 'base64' ? decodeBase64Text(body) ?? body : encoding === 'quoted-printable' ? decodeQuotedPrintable(body) : body;
+  return /text\/html/i.test(headers['content-type'] || '') ? decoded.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : decoded.trim();
+};
+
+/** Headers and text of a base64url RFC 822 message (Gmail's "raw"), or null when it can't be read. */
+export const parseRawEmail = (raw: string): { headers: Record<string, string>; text: string } | null => {
+  const decoded = decodeBase64Text(raw);
+  if (!decoded || !/^[\w-]+:/m.test(decoded)) return null;
+  const { headers, body } = splitMimePart(decoded);
+  const boundary = /boundary="?([^";]+)"?/i.exec(headers['content-type'] || '')?.[1];
+  let text = decodeMimeBody(headers, body);
+  if (boundary) {
+    const parts = body.split(`--${boundary}`).map(splitMimePart);
+    const pick = parts.find((part) => /text\/plain/i.test(part.headers['content-type'] || ''))
+      || parts.find((part) => /text\/html/i.test(part.headers['content-type'] || ''));
+    text = pick ? decodeMimeBody(pick.headers, pick.body) : '';
+  }
+  Object.keys(headers).forEach((key) => { headers[key] = decodeHeaderWords(headers[key]); });
+  return { headers, text };
+};
+
+/** Every field as a row, body fields flattened one level, secrets hidden. */
+const approvalFieldRows = (decision: ChatDecision): ApprovalRow[] => {
+  const rows: ApprovalRow[] = [];
+  const add = (key: string, value: unknown) => {
+    if (value === undefined || value === null || value === '') return;
+    rows.push({ label: humanize(key), value: APPROVAL_SECRET_KEY.test(key) ? '(hidden)' : approvalValueText(value) });
+  };
+  (decision.fields || []).forEach((field) => {
+    const key = field.key || '';
+    if (!key || APPROVAL_SKIP_FIELDS.has(key.toLowerCase())) return;
+    const body = key.toLowerCase() === 'body' ? parseJson(field.value) : null;
+    if (body && typeof body === 'object' && !Array.isArray(body)) Object.entries(body).forEach(([bodyKey, value]) => add(bodyKey, value));
+    else add(key, field.value);
+  });
+  return rows;
+};
+
+const approvalKindOf = (scope?: string): ApprovalKind => {
+  const prefix = (scope || '').split(':')[0] as ApprovalKind;
+  return prefix in APPROVAL_KIND_LABELS ? prefix : 'unknown';
+};
+
+// The backend puts a timeout warning in front of the covers text
+const APPROVAL_NOTE = /^(The last attempt timed out.*?Check before approving\.)\s*/;
+
+/** The approval card's content for a held step. */
+export const getApprovalPreview = (decision: ChatDecision, label: string): ApprovalPreview => {
+  const app = humanize(decision.tool).replace(/\b[a-z]/g, (letter) => letter.toUpperCase()) || 'App';
+  let kind = approvalKindOf(decision.run_details?.approval_scope);
+  let covers = decision.run_details?.approval_covers || '';
+  const note = APPROVAL_NOTE.exec(covers)?.[1];
+  if (note) covers = covers.slice(note.length).trim();
+
+  const preview: ApprovalPreview = { kind, title: label, app, kindLabel: '', rows: [], note, covers: covers || undefined, approveLabel: '' };
+  const raw = parseJson(getField(decision, 'body')?.value)?.raw;
+  const email = typeof raw === 'string' ? parseRawEmail(raw) : null;
+
+  if (isAction(decision, 'execute_python')) {
+    if (kind === 'unknown') kind = 'code';
+    preview.title = 'Run Python code';
+    preview.code = getField(decision, 'code')?.value || '';
+  } else if (normalize(decision.tool) === 'http') {
+    if (kind === 'unknown') kind = 'http';
+    const method = (decision.action || '').toUpperCase();
+    preview.title = `${method} request`;
+    preview.rows = [{ label: 'URL', value: getField(decision, 'url')?.value || '' }];
+    const body = getField(decision, 'body')?.value;
+    if (body) preview.text = body;
+    const headers = getField(decision, 'headers')?.value;
+    if (headers) preview.rows.push({ label: 'Headers', value: headers.split('\n').map((line) => line.split(/[:=]/)[0].trim()).filter(Boolean).join(', ') });
+  } else if (isAction(decision, 'post_run_workflow', 'run_workflow')) {
+    if (kind === 'unknown') kind = 'run';
+    preview.title = 'Run the workflow';
+    preview.text = 'Runs the saved workflow with your real apps, so its steps that send or change data will do so.';
+  } else if (email) {
+    preview.title = 'Send an email';
+    preview.rows = ['to', 'cc', 'bcc', 'subject'].filter((key) => email.headers[key]).map((key) => ({ label: humanize(key[0].toUpperCase() + key.slice(1)), value: email.headers[key] }));
+    if (email.text) preview.text = email.text;
+  } else if (typeof raw === 'string') {
+    preview.rows = [{ label: 'Message', value: "Couldn't read this message. Check the parameters below." }];
+  } else {
+    if (kind === 'read') preview.title = `Read your ${app} data`;
+    preview.rows = approvalFieldRows(decision);
+  }
+
+  preview.kind = kind;
+  preview.kindLabel = APPROVAL_KIND_LABELS[kind];
+  preview.approveLabel = kind === 'read' || kind === 'write' || kind === 'http' ? 'Allow for this chat'
+    : kind === 'code' ? 'Allow this code'
+    : kind === 'run' ? 'Allow run'
+    : 'Allow once';
+  return preview;
 };

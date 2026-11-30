@@ -3,6 +3,7 @@ name: Publish libs for PR
 # Publishes the PR's libraries under the "pr-<number>" dist-tag.
 # - Branches in this repo: runs automatically when the libs change.
 # - Fork PRs (no secrets on pull_request): an org member comments "/publish-libs".
+# - Other repos' preview deploys: workflow_dispatch with the PR number.
 
 on:
   pull_request:
@@ -12,12 +13,17 @@ on:
       - 'src/Shuffle-MCPs/**'
   issue_comment:
     types: [created]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to publish libs for
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: publish-libs-pr-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: publish-libs-pr-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -28,7 +34,8 @@ jobs:
       (github.event_name == 'issue_comment' &&
         github.event.issue.pull_request &&
         startsWith(github.event.comment.body, '/publish-libs') &&
-        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -47,18 +54,26 @@ jobs:
               number = context.payload.pull_request.number;
               sha = context.payload.pull_request.head.sha;
             } else {
-              number = context.payload.issue.number;
+              number = context.eventName === 'workflow_dispatch'
+                ? Number(context.payload.inputs.pr)
+                : context.payload.issue.number;
+              if (!Number.isInteger(number) || number <= 0) {
+                core.setFailed(`Invalid PR number: ${context.payload.inputs?.pr}`);
+                return;
+              }
               const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
               if (pr.state !== 'open') {
                 core.setFailed(`PR #${number} is not open`);
                 return;
               }
               sha = pr.head.sha;
-              await github.rest.reactions.createForIssueComment({
-                ...context.repo,
-                comment_id: context.payload.comment.id,
-                content: 'eyes',
-              });
+              if (context.eventName === 'issue_comment') {
+                await github.rest.reactions.createForIssueComment({
+                  ...context.repo,
+                  comment_id: context.payload.comment.id,
+                  content: 'eyes',
+                });
+              }
             }
             core.setOutput('pr', String(number));
             core.setOutput('sha', sha);
@@ -103,7 +118,7 @@ jobs:
                   `yarn add @shuffleio/shuffle-core@${CORE_VERSION} @shuffleio/shuffle-mcps@${MCPS_VERSION}`,
                   '```',
                   '',
-                  `To preview in shaffuru, comment on the shaffuru PR: \`demo shuffle-libs#${PR}\``,
+                  `To preview in shaffuru, comment on the shaffuru PR: \`demo libs#${PR}\``,
                 ].join('\n')
               : `${marker}\n❌ **Library publish failed** for \`${SHA.slice(0, 7)}\` — [logs](${runUrl})`;
 

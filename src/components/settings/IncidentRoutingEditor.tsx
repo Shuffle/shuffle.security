@@ -1,3 +1,4 @@
+import * as React from 'react';
 /**
  * IncidentRoutingEditor — multi-tenant incident routing rules.
  *
@@ -20,8 +21,8 @@
  *   Only meaningful on a parent org (tenants exist). The hosting page
  *   should hide this card when there are no sub-orgs.
  */
-import { Plus as AddIcon, Trash as DeleteOutlineIcon, Copy as ContentCopyIcon, ChevronDown as ExpandMoreIcon, ChevronUp as ExpandLessIcon } from 'lucide-react';
-import { useEffect, useMemo, useState, useCallback, type JSX } from 'react';
+import { Plus as AddIcon, Trash as DeleteOutlineIcon, Copy as ContentCopyIcon, ChevronDown as ExpandMoreIcon, ChevronUp as ExpandLessIcon, ScanSearch as ValidateIcon, PanelRightOpen as PanelRightOpenIcon } from 'lucide-react';
+import { useEffect, useMemo, useState, useCallback, useRef, type JSX } from 'react';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -39,11 +40,14 @@ import {
 } from '@/Shuffle-Core/components/dashboard/_shared';
 import {
   RoutingActionFields,
+  ExpandEditorAdornment,
   ROUTING_ACTION_TYPE_LABELS,
   ROUTING_SEVERITY_OPTIONS,
   ROUTING_STATUS_OPTIONS,
   ROUTING_PRIORITY_OPTIONS,
   ROUTING_FIELD_SUGGESTIONS,
+  normalizeLegacyRoutingAction,
+  RoutingFieldPathInput,
   defaultRoutingAction,
   validateRoutingAction,
   resolveTenantRegionPatch,
@@ -57,6 +61,7 @@ import {
   Button,
   TextField,
   IconButton,
+  InputAdornment,
   MenuItem,
   Switch,
   Tooltip,
@@ -78,7 +83,12 @@ import { useSubOrgs } from '@/hooks/useSubOrgs';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkflows } from '@/hooks/useWorkflows';
 import { invalidateWorkflowsCache } from '@/Shuffle-Core/views/appsFetchCache';
-import { getDatastoreByCategory } from '@/Shuffle-Core/datastore';
+import { generateRuleSample, findRuleTestSample } from '@/utils/routingSampleGenerator';
+import { deleteDatastoreItem, getDatastoreByCategory, getDatastoreItem, setDatastoreItem } from '@/Shuffle-Core/datastore';
+import { AgentExecutionDrawer } from '@/Shuffle-MCPs';
+import { DatastoreEntryEditDialog, type DatastoreEntryRecord } from '@/Shuffle-Core/components/DatastoreEntryEditDialog';
+import type { AgentRun } from '@/Shuffle-MCPs/agentActivity';
+import { verifyRoutingActions, type ActionCheck } from '@/utils/routingResponseVerifier';
 import { DatastoreCategorySelect, DATASTORE_CATEGORY_OPTIONS } from '@/Shuffle-Core/components/DatastoreCategorySelect';
 import {
   findRoutingWorkflow,
@@ -89,6 +99,8 @@ import {
 } from '@/utils/routingWorkflowUtils';
 import {
   evaluateRoutingRules,
+  evaluateCondition,
+  resolveField,
 } from '@/utils/routingRuleEvaluator';
 import {
   MAX_GROUP_DEPTH,
@@ -102,6 +114,8 @@ import {
   treeDepth,
   type ConditionGroup,
   type ConditionLeaf,
+  evaluateTree,
+  collectLeaves,
   type ConditionNode,
   type NodePath,
 } from '@/utils/routingConditionTree';
@@ -138,7 +152,8 @@ export type RoutingActionType =
   | 'assign_to'
   | 'add_comment'
   | 'run_agent'
-  | 'set_field';
+  | 'set_field'
+  | 'run_python';
 
 export interface RoutingAction {
   type: RoutingActionType;
@@ -226,7 +241,7 @@ const emptyRule = (defaults: Partial<RoutingRule> = {}): RoutingRule => ({
   conditionTree: emptyGroup('and', [
     emptyLeaf({ field: 'rawOCSF.unmapped_original.to', op: 'contains', value: '' }),
   ]),
-  actions: [defaultActionFor('set_severity')],
+  actions: [defaultActionFor('set_field')],
   createdTs: Date.now(),
   updatedTs: Date.now(),
   matchCount: 0,
@@ -281,6 +296,8 @@ const parseRule = (key: string, value: string): RoutingRule | null => {
       }];
     }
     if (actions.length === 0) actions = [defaultActionFor('suggest_move')];
+    // Legacy shortcuts are now plain "Set field" actions with a predefined field.
+    actions = actions.map(normalizeLegacyRoutingAction);
     return {
       id: parsed.id || key,
       name: typeof parsed.name === 'string' ? parsed.name : 'Untitled rule',
@@ -320,6 +337,7 @@ const summarizeAction = (a: RoutingAction, orgName?: string): string => {
     case 'assign_to': return `assign to ${a.value || '?'}`;
     case 'add_comment': return `add comment`;
     case 'run_agent': return `run AI agent`;
+    case 'run_python': return `run Python script`;
     case 'set_field': return `set ${a.field || '?'} = "${a.value || ''}"`;
   }
 };
@@ -475,6 +493,50 @@ const IncidentRoutingEditorInner = ({
     () => findRoutingWorkflow(workflows, entityLabel, entityCategory),
     [workflows, entityLabel, entityCategory],
   );
+
+  // Per-category routing status for the category dropdown dots: green when
+  // the category has at least one enabled rule AND its routing workflow exists.
+  const categoryRoutingStatus = useMemo(() => {
+    const out: Record<string, { total: number; enabled: number; workflow: string | null }> = {};
+    for (const opt of DATASTORE_CATEGORY_OPTIONS) {
+      const label = opt.category === DEFAULT_ROUTING_ENTITY_CATEGORY
+        ? { singular: 'incident', plural: 'incidents' }
+        : { singular: opt.singular, plural: opt.plural };
+      const wf = findRoutingWorkflow(workflows, label, opt.category) as any;
+      out[opt.category] = { total: 0, enabled: 0, workflow: wf ? (wf.name || wf.id || 'workflow') : null };
+    }
+    for (const it of items) {
+      const rule = parseRule(it.key, typeof it.value === 'string' ? it.value : JSON.stringify(it.value));
+      if (!rule) continue;
+      const cat = rule.entityCategory || DEFAULT_ROUTING_ENTITY_CATEGORY;
+      const entry = out[cat];
+      if (!entry) continue;
+      entry.total++;
+      if (rule.enabled) entry.enabled++;
+    }
+    return out;
+  }, [items, workflows]);
+  const categoryDotActive = (cat: string) => {
+    const st = categoryRoutingStatus[cat];
+    return !!st && st.enabled > 0 && !!st.workflow;
+  };
+  const categoryDotTooltip = (cat: string) => {
+    const st = categoryRoutingStatus[cat];
+    if (!hasFetched || workflowsLoading) return 'Loading routing status';
+    if (!st) return 'Unknown category';
+    const rulesText = st.total === 0
+      ? 'No routing rules'
+      : `${st.enabled} of ${st.total} rule${st.total === 1 ? '' : 's'} enabled`;
+    const wfText = st.workflow ? `Routing workflow: ${st.workflow}` : 'No routing workflow found';
+    const state = categoryDotActive(cat)
+      ? 'Active'
+      : st.enabled === 0 && !st.workflow
+        ? 'Not active: needs an enabled rule and a routing workflow'
+        : st.enabled === 0
+          ? 'Not active: needs at least one enabled rule'
+          : 'Not active: needs a routing workflow';
+    return `${state}. ${rulesText}. ${wfText}.`;
+  };
 
   const [categoryConfig, setCategoryConfig] = useState<any>(null);
   const [lastExecution, setLastExecution] = useState<RoutingWorkflowExecutionSummary | null>(null);
@@ -717,6 +779,306 @@ const IncidentRoutingEditorInner = ({
   // Test modal state
   const [testModalOpen, setTestModalOpen] = useState(false);
   const [testRecords, setTestRecords] = useState<any[]>([]);
+  // Sample records from the selected category, preloaded so "Validate field"
+  // can check that a field exists and how many records a condition matches.
+  const [sampleRecords, setSampleRecords] = useState<any[] | null>(null);
+  const [sampleLoading, setSampleLoading] = useState(false);
+  // Validation tooltips open as soon as Validate is clicked, so you can see
+  // what is being checked while each part loads.
+  const [tipOpen, setTipOpen] = useState<Record<string, boolean>>({});
+  const setTip = (k: string, open: boolean) => setTipOpen((t) => (t[k] === open ? t : { ...t, [k]: open }));
+  const renderStep = (label: string, state: 'pending' | 'running' | 'ok' | 'fail', detail?: string) => (
+    <Box key={label} sx={{ display: 'flex', gap: 1, alignItems: 'center', fontSize: '0.75rem' }}>
+      <Box component="span" sx={{ width: 52, display: 'inline-flex', fontWeight: 600, color: state === 'ok' ? 'hsl(var(--success, 142 70% 45%))' : state === 'fail' ? 'hsl(var(--destructive))' : 'hsl(var(--muted-foreground))' }}>
+        {state === 'running' ? <CircularProgress size={11} /> : state === 'ok' ? 'Passed' : state === 'fail' ? 'Failed' : 'Waiting'}
+      </Box>
+      <Box component="span" sx={{ minWidth: 120 }}>{label}</Box>
+      {detail && <Box component="span" sx={{ color: 'hsl(var(--muted-foreground))', maxHeight: 80, overflowY: 'auto', minWidth: 0, wordBreak: 'break-word' }}>{detail}</Box>}
+    </Box>
+  );
+  const [sampleInfo, setSampleInfo] = useState<{ status: 'ok' | 'error'; fetched: number; parsed: number; error?: string; more: boolean } | null>(null);
+  const [validation, setValidation] = useState<Record<string, {
+    field: string; total: number; fieldHits: number; lineHits: number; ruleHits: number; ruleLeaves: number; loading?: boolean;
+    op?: string; value?: string;
+  }>>({});
+  const loadSampleRecords = useCallback(async (): Promise<any[]> => {
+    if (!currentOrgId) {
+      setSampleInfo({ status: 'error', fetched: 0, parsed: 0, error: 'No organization selected yet', more: false });
+      return [];
+    }
+    setSampleLoading(true);
+    try {
+      const res: any = await getDatastoreByCategory(entityCategory, undefined, 100, currentOrgId).catch((e: any) => ({ success: false, error: e?.message }));
+      const list: any[] = Array.isArray(res?.data) ? res.data : Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+      const ctxs = list.map((r: any) => {
+        let d = r?.value ?? r?.data ?? r;
+        if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return { value: d }; } }
+        return d;
+      }).filter((d: any) => d && typeof d === 'object');
+      setSampleRecords(ctxs);
+      setSampleInfo(
+        res && res.success === false
+          ? { status: 'error', fetched: 0, parsed: 0, error: res.error || 'Request failed', more: false }
+          : { status: 'ok', fetched: list.length, parsed: ctxs.length, more: !!res?.cursor },
+      );
+      return ctxs;
+    } finally {
+      setSampleLoading(false);
+    }
+  }, [currentOrgId, entityCategory]);
+  useEffect(() => {
+    setSampleRecords(null);
+    setSampleInfo(null);
+    setValidation({});
+    void loadSampleRecords();
+  }, [loadSampleRecords]);
+  // "Validate response": runs a sample record through the real routing
+  // workflow and reports how the run went. Only possible when the workflow exists.
+  type StepState = 'pending' | 'running' | 'ok' | 'fail';
+  const [responseValidation, setResponseValidation] = useState<Record<string, {
+    state: 'running' | 'done' | 'error';
+    message: string;
+    status?: string;
+    executionId?: string;
+    authorization?: string;
+    sampleKey?: string;
+    actionsRun?: number;
+    failed?: number;
+    sampleSource?: string;
+    steps?: { setup?: StepState; sample: StepState; start: StepState; wait: StepState };
+    checks?: ActionCheck[];
+    sampleRemoved?: boolean;
+  }>>({});
+  const validateResponse = async (key: string, rule: RoutingRule, ruleTree: ConditionGroup) => {
+    let demoKey: string | undefined;
+    let wf: any = matchedWorkflow;
+    const steps = { setup: (wf?.id ? 'ok' : 'running') as StepState, sample: (wf?.id ? 'running' : 'pending') as StepState, start: 'pending' as StepState, wait: 'pending' as StepState };
+    const push = (patch: Partial<typeof steps>, extra: Record<string, any> = {}) => {
+      Object.assign(steps, patch);
+      setResponseValidation((v) => ({ ...v, [key]: { ...(v[key] || { state: 'running', message: '' }), ...extra, steps: { ...steps } } }));
+    };
+    setResponseValidation((v) => ({ ...v, [key]: { state: 'running', message: 'Running a sample through the routing workflow', steps: { ...steps } } }));
+    try {
+      if (!wf?.id) {
+        // No routing workflow yet: create it so the test can always run.
+        await handleGenerateWorkflow();
+        const lr = await fetch(getApiUrl('/api/v1/workflows'), {
+          credentials: 'include',
+          headers: { ...getAuthHeader(currentOrgId) },
+        });
+        const list: any = await lr.json().catch(() => []);
+        wf = findRoutingWorkflow(Array.isArray(list) ? list : list?.workflows || [], entityLabel, entityCategory);
+        if (!wf?.id) throw new Error('Could not create the routing workflow');
+        push({ setup: 'ok', sample: 'running' });
+      }
+      const recs = sampleRecords ?? (await loadSampleRecords());
+      const matching = findRuleTestSample(ruleTree, recs);
+      let sample: any = matching;
+      let sampleSource = 'a recent record that matches this rule';
+      if (!sample) {
+        // No recent record matches the rule: generate one that does,
+        // based on a recent record when there is one so the rest looks real.
+        const generated = generateRuleSample(ruleTree, recs[0] || {});
+        sample = generated.sample;
+        sampleSource = generated.matches
+          ? 'a generated sample that matches this rule (no recent record did)'
+          : 'a generated sample (no recent record matched; some conditions could not be filled in, so it may not match)';
+      }
+      // Real records can carry unresolved workflow references (e.g. "$.parts.#0.body.data");
+      // drop those so the demo record only contains real values.
+      const stripRefs = (v: any): any => {
+        if (typeof v === 'string') return /^\s*\$[\w.#-]*\.[\w#]/.test(v) ? undefined : v;
+        if (Array.isArray(v)) return v.map(stripRefs).filter((x) => x !== undefined);
+        if (v && typeof v === 'object') {
+          const o: any = {};
+          for (const [k, x] of Object.entries(v)) { const c = stripRefs(x); if (c !== undefined) o[k] = c; }
+          return o;
+        }
+        return v;
+      };
+      sample = stripRefs(sample);
+      // Always test on a real, clearly labelled demo record so the result can be opened.
+      const sampleKey = `demo-routing-${rule.id}-${Date.now()}`;
+      demoKey = sampleKey;
+      const baseTitle = String(sample?.title || sample?.name || rule.name || 'Routing test');
+      sample = {
+        ...(sample || {}),
+        id: sampleKey,
+        title: baseTitle.startsWith('Demo: ') ? baseTitle : `Demo: ${baseTitle}`,
+        ...(sample?.name !== undefined ? { name: `Demo: ${String(sample.name).replace(/^Demo: /, '')}` } : {}),
+      };
+      const saved: any = await setDatastoreItem(sampleKey, sample, entityCategory, currentOrgId || undefined);
+      if (saved && saved.success === false) throw new Error(saved.error || 'Could not save the demo record');
+      push({ sample: 'ok', start: 'running' }, { sampleSource, sampleKey });
+      const resp = await fetch(getApiUrl(`/api/v1/workflows/${wf.id}/execute`), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        body: JSON.stringify({
+          execution_source: 'routing_validation',
+          start: '',
+          execution_argument: JSON.stringify({
+            category: entityCategory,
+            key: sampleKey,
+            value: sample,
+            routing_validation: true,
+            rule_id: rule.id,
+          }),
+        }),
+      });
+      const body: any = await resp.json().catch(() => ({}));
+      if (!resp.ok || body?.success === false) {
+        throw new Error(body?.reason || `Workflow could not start (status ${resp.status})`);
+      }
+      const executionId: string = body?.execution_id || body?.id || '';
+      const authorization: string = body?.authorization || executionId;
+      if (!executionId) throw new Error('Workflow started but returned no execution ID');
+      push({ start: 'ok', wait: 'running' }, { executionId, authorization });
+      let last: any = null;
+      for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const rr = await fetch(getApiUrl('/api/v1/streams/results'), {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+          body: JSON.stringify({ execution_id: executionId, authorization }),
+        });
+        if (!rr.ok) continue;
+        last = await rr.json().catch(() => null);
+        const st = String(last?.status || '').toUpperCase();
+        if (st === 'FINISHED' || st === 'ABORTED' || st === 'FAILURE') break;
+      }
+      const results: any[] = Array.isArray(last?.results) ? last.results : [];
+      const failed = results.filter((r) => ['FAILURE', 'ABORTED'].includes(String(r?.status || '').toUpperCase())).length;
+      const status = String(last?.status || 'UNKNOWN').toUpperCase();
+      Object.assign(steps, { wait: status === 'FINISHED' && failed === 0 ? 'ok' : 'fail' });
+      // Do responses: read back the demo record and the run, and check each
+      // action happened in the workflow. Nothing is executed here.
+      let checks: ActionCheck[] = [];
+      try {
+        const readRecord = async () => {
+          const got: any = await getDatastoreItem(sampleKey, entityCategory, currentOrgId || undefined);
+          let rec: any = got?.item?.value ?? got?.item ?? {};
+          if (typeof rec === 'string') { try { rec = JSON.parse(rec); } catch { rec = {}; } }
+          return rec;
+        };
+        const hasAgent = rule.actions.some((a) => a.type === 'run_agent');
+        let rec: any = hasAgent ? await readRecord() : undefined;
+        checks = verifyRoutingActions(rule.actions as any, results, rule.id, rec);
+        // The agent is queued on the record and picked up afterwards: re-read
+        // the record a few times so the agent run can be linked.
+        for (let i = 0; hasAgent && i < 20 && checks.some((c, j) => rule.actions[j]?.type === 'run_agent' && !c.agentExecutionId && c.detail !== 'agent was not queued'); i++) {
+          await new Promise((r) => setTimeout(r, 3000));
+          rec = await readRecord();
+          checks = verifyRoutingActions(rule.actions as any, results, rule.id, rec);
+        }
+      } catch { checks = []; }
+      const doOk = checks.length > 0 && checks.every((c) => c.ok);
+      setResponseValidation((v) => ({
+        ...v,
+        [key]: {
+          steps: { ...steps },
+          state: status === 'FINISHED' && failed === 0 && doOk ? 'done' : 'error',
+          checks,
+          status,
+          executionId,
+          authorization,
+          sampleKey,
+          actionsRun: results.length,
+          failed,
+          sampleSource,
+          message: status === 'EXECUTING' || status === 'UNKNOWN'
+            ? 'The run did not finish within 30 seconds'
+            : doOk
+              ? 'All Do responses happened in the workflow'
+              : `${checks.filter((c) => !c.ok).length || checks.length || 1} of ${checks.length || 1} Do responses not found`,
+        },
+      }));
+    } catch (e: any) {
+      for (const k of ['setup', 'sample', 'start', 'wait'] as const) if (steps[k] === 'running') steps[k] = 'fail';
+      setResponseValidation((v) => ({ ...v, [key]: { ...(v[key] || {}), state: 'error', message: e?.message || 'Validation failed', steps: { ...steps } } }));
+    }
+    if (cleanupOnDone.current[key]) {
+      delete cleanupOnDone.current[key];
+      await removeDemoRecord(key, demoKey);
+    }
+  };
+  // Rule-level "Test": the run is real, so it goes through a confirmation
+  // first — the routing workflow can move, assign or comment for real.
+  const ruleTestKey = (ruleId: string) => `${ruleId}:rule`;
+  const [openAgentRun, setOpenAgentRun] = useState<AgentRun | null>(null);
+  // The injected sample opens in the same editor as the datastore page.
+  const [sampleEntry, setSampleEntry] = useState<DatastoreEntryRecord | null>(null);
+  const openSampleEntry = async (key: string) => {
+    const got: any = await getDatastoreItem(key, entityCategory, currentOrgId || undefined);
+    if (!got?.success || !got?.item) { toast.error('Could not load the injected sample'); return; }
+    setSampleEntry({ ...got.item, key: got.item.key || key, category: got.item.category || entityCategory });
+  };
+  // Demo records are removed when the test popup closes. A run still in
+  // progress removes its record when it finishes.
+  const cleanupOnDone = useRef<Record<string, boolean>>({});
+  const removeDemoRecord = async (key: string, sampleKey?: string) => {
+    if (!sampleKey) return;
+    try { await deleteDatastoreItem(sampleKey, entityCategory, currentOrgId || undefined); } catch { /* best effort */ }
+    setResponseValidation((v) => (v[key] ? { ...v, [key]: { ...v[key], sampleRemoved: true } } : v));
+  };
+  const closeTest = () => {
+    if (pendingTest) {
+      const key = ruleTestKey(pendingTest.id);
+      const rv = responseValidation[key];
+      if (rv?.state === 'running') cleanupOnDone.current[key] = true;
+      else if (rv?.sampleKey && !rv.sampleRemoved) void removeDemoRecord(key, rv.sampleKey);
+    }
+    setPendingTest(null);
+  };
+  const [pendingTest, setPendingTest] = useState<RoutingRule | null>(null);
+  const runRuleTest = (rule: RoutingRule) => {
+    void validateResponse(
+      ruleTestKey(rule.id),
+      rule,
+      rule.conditionTree || migrateLegacyConditions(rule),
+    );
+  };
+  const sampleKeys = useMemo(() => {
+    const keys = new Set<string>();
+    const walk = (o: any, prefix: string, depth: number) => {
+      if (!o || typeof o !== 'object' || depth > 4 || keys.size > 400) return;
+      if (Array.isArray(o)) { if (o.length) walk(o[0], prefix, depth + 1); return; }
+      for (const k of Object.keys(o)) {
+        const p = prefix ? `${prefix}.${k}` : k;
+        keys.add(p);
+        walk(o[k], p, depth + 1);
+      }
+    };
+    (sampleRecords || []).forEach((r) => walk(r, '', 0));
+    return Array.from(keys).sort();
+  }, [sampleRecords]);
+  const validateLeaf = async (
+    key: string,
+    leaf: { field: string; op: RoutingConditionOp; value?: string },
+    ruleTree: ConditionGroup,
+  ) => {
+    setTip(key, true);
+    setValidation((v) => ({
+      ...v,
+      [key]: { field: leaf.field, op: leaf.op, value: leaf.value, total: 0, fieldHits: 0, lineHits: 0, ruleHits: 0, ruleLeaves: collectLeaves(ruleTree).length, loading: true },
+    }));
+    const recs = await loadSampleRecords();
+    const present = (v: any) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0) && v !== '';
+    const leafEval = (r: any) => (l: ConditionLeaf) => {
+      try { return evaluateCondition(r, { field: l.field, op: l.op, value: l.value } as any); } catch { return false; }
+    };
+    let fieldHits = 0, lineHits = 0, ruleHits = 0;
+    for (const r of recs) {
+      try { if (present(resolveField(r, leaf.field))) fieldHits++; } catch { /* skip */ }
+      if (leafEval(r)(leaf as ConditionLeaf)) lineHits++;
+      if (evaluateTree(ruleTree, leafEval(r))) ruleHits++;
+    }
+    setValidation((v) => ({
+      ...v,
+      [key]: { field: leaf.field, op: leaf.op, value: leaf.value, total: recs.length, fieldHits, lineHits, ruleHits, ruleLeaves: collectLeaves(ruleTree).length },
+    }));
+  };
   const [loadingTestRecords, setLoadingTestRecords] = useState(false);
   const [selectedRecordId, setSelectedRecordId] = useState<string>('manual');
   const [customRecordJson, setCustomRecordJson] = useState<string>(
@@ -744,7 +1106,13 @@ const IncidentRoutingEditorInner = ({
     setLoadingTestRecords(true);
     try {
       const res: any = await getDatastoreByCategory(entityCategory, undefined, 5, currentOrgId).catch(() => null);
-      const itemsList = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+      const rawList = Array.isArray(res?.data) ? res.data : Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+      const itemsList = rawList.map((it: any) => {
+        if (it && it.data === undefined && typeof it.value === 'string') {
+          try { return { ...it, data: JSON.parse(it.value) }; } catch { return it; }
+        }
+        return it;
+      });
       setTestRecords(itemsList);
       if (itemsList.length > 0) {
         const first = itemsList[0];
@@ -759,9 +1127,24 @@ const IncidentRoutingEditorInner = ({
     }
   };
 
+  const [generatedSampleNote, setGeneratedSampleNote] = useState<string | null>(null);
   const handleSelectRecord = (id: string) => {
     setSelectedRecordId(id);
+    setGeneratedSampleNote(null);
     if (id === 'manual') return;
+    if (id.startsWith('gen:')) {
+      const rule = drafts[id.slice(4)];
+      if (!rule) return;
+      const base = testRecords[0] ? (testRecords[0].data || testRecords[0]) : {};
+      const { sample, matches } = generateRuleSample(rule.conditionTree || migrateLegacyConditions(rule), base);
+      setCustomRecordJson(JSON.stringify(sample, null, 2));
+      setGeneratedSampleNote(
+        matches
+          ? `Generated from "${rule.name}"${testRecords[0] ? ', starting from a recent record' : ''}. It matches the rule.`
+          : `Generated from "${rule.name}", but it does not fully match (for example a complex regex). Edit the JSON below to finish it.`,
+      );
+      return;
+    }
     const found = testRecords.find((r) => (r.id || r.key) === id);
     if (found) {
       setCustomRecordJson(JSON.stringify(found.data || found, null, 2));
@@ -1065,7 +1448,7 @@ const IncidentRoutingEditorInner = ({
       return;
     }
     const fresh = emptyRule({
-      actions: [defaultActionFor('set_severity')],
+      actions: [defaultActionFor('set_field')],
       entityCategory,
     });
     setDrafts((prev) => ({ ...prev, [fresh.id]: fresh }));
@@ -1106,7 +1489,7 @@ const IncidentRoutingEditorInner = ({
     setDrafts((prev) => {
       const r = prev[ruleId];
       if (!r) return prev;
-      return { ...prev, [ruleId]: { ...r, actions: [...r.actions, defaultActionFor('set_severity')], updatedTs: Date.now() } };
+      return { ...prev, [ruleId]: { ...r, actions: [...r.actions, defaultActionFor('set_field')], updatedTs: Date.now() } };
     });
   };
 
@@ -1149,7 +1532,12 @@ const IncidentRoutingEditorInner = ({
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          {categorySelect}
+          {React.isValidElement(categorySelect) && categorySelect.type === DatastoreCategorySelect
+            ? React.cloneElement(categorySelect as React.ReactElement<any>, {
+                isActive: (categorySelect.props as any).isActive || categoryDotActive,
+                getDotTooltip: (categorySelect.props as any).getDotTooltip || categoryDotTooltip,
+              })
+            : categorySelect}
           <Tooltip title={unsavedDraftId ? 'Save or delete the unfinished rule before adding another.' : ''}>
           <span>
           <Button
@@ -1376,6 +1764,46 @@ const IncidentRoutingEditorInner = ({
                 size="small"
               />
             </Tooltip>
+            {(() => {
+              const rk = ruleTestKey(rule.id);
+              const rv = responseValidation[rk];
+              const hasWf = !!(matchedWorkflow as any)?.id;
+              const color =
+                rv?.state === 'done'
+                  ? 'hsl(var(--success, 142 70% 45%))'
+                  : rv?.state === 'error'
+                    ? 'hsl(var(--destructive))'
+                    : undefined;
+              const title = rv?.state === 'done'
+                  ? `Passed: ${rv.message}`
+                  : rv?.state === 'error'
+                    ? `Failed: ${rv.message}`
+                    : rv?.state === 'running'
+                      ? 'Test running…'
+                      : hasWf ? 'Test this rule (real run)' : 'Test this rule (creates the routing workflow, then runs it)';
+              return (
+                <Tooltip title={title}>
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label="Test rule"
+                      disabled={rv?.state === 'running'}
+                      onClick={() => setPendingTest(rule)}
+                      sx={{
+                        width: 36,
+                        height: 36,
+                        border: `1px solid ${color || 'hsl(var(--border))'}`,
+                        borderRadius: 1.5,
+                        color: color || 'hsl(var(--muted-foreground))',
+                        '&:hover': { color: color || 'hsl(var(--primary))' },
+                      }}
+                    >
+                      {rv?.state === 'running' ? <CircularProgress size={14} /> : <ValidateIcon size={16} />}
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              );
+            })()}
             <Tooltip title="Duplicate">
               <IconButton size="small" onClick={() => handleDuplicate(rule)} sx={{ width: 36, height: 36 }}>
                 <ContentCopyIcon size={16} />
@@ -1511,32 +1939,72 @@ const IncidentRoutingEditorInner = ({
               siblingIndex: number,
             ): JSX.Element => {
               const key = path.join('-') || 'leaf';
+              const validationResult = (() => {
+                    const r = validation[`${rule.id}:${key}`];
+                    if (!r || r.field !== node.field) return null;
+                    const info = sampleInfo;
+                    const what = `Validating: ${r.field} ${OP_LABELS[(r.op as RoutingConditionOp) || 'contains'] || r.op || ''}${r.op !== 'exists' && r.value ? ` "${r.value}"` : ''}`;
+                    if (r.loading) {
+                      return (
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                          <Typography variant="caption" sx={{ fontWeight: 600 }}>{what}</Typography>
+                          {renderStep('Load records', 'running', `latest records in ${entityCategory}`)}
+                          {renderStep(`Field "${r.field}"`, 'pending')}
+                          {renderStep('This condition', 'pending')}
+                          {renderStep(`Whole rule (${r.ruleLeaves} conditions)`, 'pending')}
+                        </Box>
+                      );
+                    }
+                    const muted = 'hsl(var(--muted-foreground))';
+                    const bad = 'hsl(var(--destructive))';
+                    const good = 'hsl(var(--success, 142 70% 45%))';
+                    const scope = info?.status === 'error'
+                      ? `Could not load records from ${entityCategory}: ${info.error}`
+                      : `Checked the ${r.total} latest records in ${entityCategory}${info?.more ? ' (more exist, only the newest page was checked)' : ''}${info && info.fetched !== info.parsed ? `. ${info.fetched - info.parsed} of ${info.fetched} could not be read as objects` : ''}.`;
+                    const Row = ({ label, hits }: { label: string; hits: number }) => (
+                      <Box sx={{ display: 'flex', gap: 1, fontSize: '0.75rem' }}>
+                        <Box component="span" sx={{ color: muted, minWidth: 110 }}>{label}</Box>
+                        <Box component="span" sx={{ color: hits > 0 ? good : bad, fontWeight: 600 }}>
+                          {hits > 0 ? 'Passed' : 'Failed'}
+                        </Box>
+                        <Box component="span" sx={{ color: muted }}>{hits} of {r.total} records</Box>
+                      </Box>
+                    );
+                    return (
+                      <Box sx={{ pl: 0.5, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+                        <Typography variant="caption" sx={{ fontWeight: 600 }}>{what}</Typography>
+                        <Typography variant="caption" sx={{ color: info?.status === 'error' || r.total === 0 ? bad : muted }}>
+                          {r.total === 0 && info?.status !== 'error'
+                            ? `No records found in ${entityCategory}. Fetched ${info?.fetched ?? 0} items, ${info?.parsed ?? 0} readable.`
+                            : scope}
+                        </Typography>
+                        {r.total > 0 && (
+                          <>
+                            <Row label={`Field "${r.field}"`} hits={r.fieldHits} />
+                            <Row label="This condition" hits={r.lineHits} />
+                            <Row label={`Whole rule (${r.ruleLeaves} conditions)`} hits={r.ruleHits} />
+                          </>
+                        )}
+                      </Box>
+                    );
+              })();
+              const vr = validation[`${rule.id}:${key}`];
+              const vrStatus = !vr || vr.field !== node.field ? null : vr.loading ? null : vr.total > 0 && vr.ruleHits > 0 ? 'ok' : vr.total > 0 && vr.fieldHits > 0 ? 'partial' : 'bad';
               return (
                 <Box key={key} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                   {renderSeparator(parent, siblingIndex)}
                   <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <TextField
-                      size="small"
+                    <RoutingFieldPathInput
                       value={node.field}
-                      onChange={(e) =>
+                      onChange={(f) =>
                         patchNode(path, (n) =>
-                          n.kind === 'condition' ? { ...n, field: e.target.value } : n,
+                          n.kind === 'condition' ? { ...n, field: f } : n,
                         )
                       }
-                      placeholder="Field path"
-                      select
-                      SelectProps={{ native: false, renderValue: (v) => v as string }}
+                      labels={FIELD_LABELS}
+                      extraOptions={sampleKeys}
                       sx={{ minWidth: 220, flex: 1 }}
-                    >
-                      {FIELD_SUGGESTIONS.map((f) => (
-                        <MenuItem key={f} value={f} sx={{ fontSize: '0.8rem' }}>
-                          {FIELD_LABELS[f] || f}
-                        </MenuItem>
-                      ))}
-                      {!FIELD_SUGGESTIONS.includes(node.field) && node.field && (
-                        <MenuItem value={node.field}>{node.field}</MenuItem>
-                      )}
-                    </TextField>
+                    />
                     <TextField
                       size="small"
                       select
@@ -1569,6 +2037,32 @@ const IncidentRoutingEditorInner = ({
                         sx={{ flex: 1.2, minWidth: 200 }}
                       />
                     )}
+                    <Tooltip
+                      open={!!tipOpen[`${rule.id}:${key}`]}
+                      onOpen={() => setTip(`${rule.id}:${key}`, true)}
+                      onClose={() => setTip(`${rule.id}:${key}`, false)}
+                      title={validationResult || 'Validate field: check the field, this condition and the whole rule against recent records'}
+                      componentsProps={{ tooltip: { sx: { maxWidth: 420 } } }}
+                    >
+                      <span>
+                        <IconButton
+                          size="small"
+                          aria-label="Validate field"
+                          disabled={!node.field || !!vr?.loading}
+                          onClick={() => validateLeaf(`${rule.id}:${key}`, node, tree)}
+                          sx={{
+                            width: 36,
+                            height: 36,
+                            border: `1px solid ${vrStatus === 'ok' ? 'hsl(var(--success, 142 70% 45%))' : vrStatus === 'partial' ? 'hsl(var(--primary))' : vrStatus === 'bad' ? 'hsl(var(--destructive))' : 'hsl(var(--border))'}`,
+                            borderRadius: 1.5,
+                            color: vrStatus === 'ok' ? 'hsl(var(--success, 142 70% 45%))' : vrStatus === 'partial' ? 'hsl(var(--primary))' : vrStatus === 'bad' ? 'hsl(var(--destructive))' : 'hsl(var(--muted-foreground))',
+                            '&:hover': { color: 'hsl(var(--primary))' },
+                          }}
+                        >
+                          {vr?.loading ? <CircularProgress size={14} /> : <ValidateIcon size={16} />}
+                        </IconButton>
+                      </span>
+                    </Tooltip>
                     <Tooltip title="Remove condition">
                       <IconButton
                         size="small"
@@ -1761,7 +2255,6 @@ const IncidentRoutingEditorInner = ({
               }}
             >
               {rule.actions.map((action, aIdx) => {
-                const isMultilineAction = action.type === 'add_comment' || action.type === 'run_agent';
                 return (
                   <Box
                     key={aIdx}
@@ -1774,8 +2267,8 @@ const IncidentRoutingEditorInner = ({
                         : {}),
                     }}
                   >
-                    <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                      <Box sx={{ flex: 1.5, minWidth: 280 }}>
+                    <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'flex-start' }}>
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
                         <RoutingActionFields
                           action={action}
                           variant="editor"
@@ -1784,16 +2277,6 @@ const IncidentRoutingEditorInner = ({
                           onTypeChange={(t) => changeActionType(rule.id, aIdx, t)}
                         />
                       </Box>
-                      {!isMultilineAction && (
-                        <TextField
-                          size="small"
-                          label="Reason (optional)"
-                          value={action.reason || ''}
-                          onChange={(e) => updateAction(rule.id, aIdx, { reason: e.target.value })}
-                          placeholder="Shown in suggestion banner"
-                          sx={{ flex: 1, minWidth: 200 }}
-                        />
-                      )}
                       <Tooltip title="Remove action">
                         <span>
                           <IconButton
@@ -1813,16 +2296,15 @@ const IncidentRoutingEditorInner = ({
                       </Tooltip>
                     </Box>
 
-                    {isMultilineAction && (
-                      <TextField
-                        size="small"
-                        label="Reason (optional)"
-                        value={action.reason || ''}
-                        onChange={(e) => updateAction(rule.id, aIdx, { reason: e.target.value })}
-                        placeholder="Reason shown to user (optional)"
-                        sx={{ width: '100%' }}
-                      />
-                    )}
+                    <TextField
+                      size="small"
+                      label="Reason (optional)"
+                      value={action.reason || ''}
+                      onChange={(e) => updateAction(rule.id, aIdx, { reason: e.target.value })}
+                      placeholder="Shown in the suggestion banner"
+                      InputProps={{ endAdornment: <InputAdornment position="end"><ExpandEditorAdornment value={action.reason || ''} onChange={(v) => updateAction(rule.id, aIdx, { reason: v })} title="Reason" /></InputAdornment> }}
+                      sx={{ width: '100%', pr: '46px' }}
+                    />
                   </Box>
                 );
               })}
@@ -2036,6 +2518,154 @@ const IncidentRoutingEditorInner = ({
         </DialogActions>
       </Dialog>
 
+      {/* Rule test confirmation: the run is real, so ask first. */}
+      <Dialog
+        open={!!pendingTest}
+        onClose={closeTest}
+        maxWidth={false}
+        fullWidth
+        PaperProps={{
+          sx: {
+            maxWidth: 650,
+            bgcolor: 'hsl(var(--card))',
+            border: '1px solid hsl(var(--border))',
+            color: 'hsl(var(--foreground))',
+          },
+        }}
+      >
+        <DialogTitle sx={{ color: 'hsl(var(--foreground))' }}>
+          Test "{pendingTest?.name || 'this rule'}"
+        </DialogTitle>
+        <DialogContent>
+          {pendingTest && (() => {
+            const rv = responseValidation[ruleTestKey(pendingTest.id)];
+            const sampleStep = rv?.steps ? (
+              <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', fontSize: '0.75rem' }}>
+                <Box component="span" sx={{ width: 52, display: 'inline-flex', fontWeight: 600, color: rv.steps.sample === 'ok' ? 'hsl(var(--success, 142 70% 45%))' : rv.steps.sample === 'fail' ? 'hsl(var(--destructive))' : 'hsl(var(--muted-foreground))' }}>
+                  {rv.steps.sample === 'running' ? <CircularProgress size={11} /> : rv.steps.sample === 'ok' ? 'Passed' : rv.steps.sample === 'fail' ? 'Failed' : 'Waiting'}
+                </Box>
+                {rv.sampleKey && rv.sampleRemoved ? (
+                  <Box component="span" sx={{ minWidth: 120 }}>Injected sample {entityCategory} (removed)</Box>
+                ) : rv.sampleKey ? (
+                  <Box
+                    component="button"
+                    type="button"
+                    onClick={() => openSampleEntry(rv.sampleKey!)}
+                    sx={{ all: 'unset', cursor: 'pointer', color: '#FF6600', minWidth: 120, fontWeight: 500, '&:hover': { textDecoration: 'underline' } }}
+                  >
+                    Injected sample {entityCategory}
+                  </Box>
+                ) : (
+                  <Box component="span" sx={{ minWidth: 120 }}>Added sample</Box>
+                )}
+              </Box>
+            ) : null;
+            const waitStep = rv?.steps ? (
+              <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  {renderStep(
+                    'Wait for result',
+                    rv.steps.wait,
+                    rv.state === 'running'
+                      ? (rv.steps.wait === 'running' ? 'up to 30s' : undefined)
+                      : [rv.status ? `status ${rv.status}` : '', typeof rv.actionsRun === 'number' ? `Steps run: ${rv.actionsRun}, failed: ${rv.failed}` : ''].filter(Boolean).join(' · ') || undefined,
+                  )}
+                </Box>
+                {rv.executionId && (
+                  <Tooltip title="View full execution">
+                    <IconButton
+                      size="small"
+                      onClick={() => window.dispatchEvent(new CustomEvent('workflow-run:open', { detail: { executionId: rv.executionId, authorization: rv.authorization } }))}
+                      sx={{ color: 'hsl(var(--muted-foreground))', '&:hover': { color: 'hsl(var(--primary))', bgcolor: 'hsl(var(--muted))' } }}
+                    >
+                      <PanelRightOpenIcon size={18} />
+                    </IconButton>
+                  </Tooltip>
+                )}
+              </Box>
+            ) : null;
+            if (rv?.state === 'running') {
+              return (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 300 }}>
+                  {rv.steps?.setup && rv.steps.setup !== 'ok' || (rv.steps?.setup === 'ok' && !(matchedWorkflow as any)?.id) ? renderStep('Enable Routing Rule usecase', rv.steps!.setup!) : null}
+                  {sampleStep}
+                  {rv.steps && renderStep('Start workflow', rv.steps.start)}
+                  {waitStep}
+                  {rv.steps && renderStep('Do responses', 'pending')}
+                  {rv.steps && pendingTest.actions.map((a, i) => (
+                    <Box key={i} sx={{ pl: 2 }}>{renderStep(summarizeAction(a as any), 'pending')}</Box>
+                  ))}
+                </Box>
+              );
+            }
+            if (rv) {
+              return (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 300 }}>
+                  {rv.steps?.setup && rv.steps.setup !== 'ok' || (rv.steps?.setup === 'ok' && !(matchedWorkflow as any)?.id) ? renderStep('Enable Routing Rule usecase', rv.steps!.setup!) : null}
+                  {sampleStep}
+                  {rv.steps && renderStep('Start workflow', rv.steps.start)}
+                  {waitStep}
+                  {rv.steps?.wait && renderStep('Do responses', rv.state === 'done' ? 'ok' : 'fail', rv.message)}
+                  {(rv.checks || []).map((c: ActionCheck, i: number) => (
+                    <Box key={i} sx={{ pl: 2 }}>
+                      {c.agentExecutionId ? (
+                        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', fontSize: '0.75rem' }}>
+                          <Box component="span" sx={{ width: 52, fontWeight: 600, color: c.ok ? 'hsl(var(--success, 142 70% 45%))' : 'hsl(var(--destructive))' }}>{c.ok ? 'Passed' : 'Failed'}</Box>
+                          <Box component="span" sx={{ minWidth: 120 }}>{summarizeAction(pendingTest.actions[i] as any)}</Box>
+                          <Tooltip title="Open the agent run">
+                            <Box
+                              component="button"
+                              type="button"
+                              onClick={() => setOpenAgentRun({ execution_id: c.agentExecutionId!, authorization: c.agentAuthorization, status: '', workflow_id: '', started_at: '' } as AgentRun)}
+                              sx={{ p: 0, border: 0, bgcolor: 'transparent', cursor: 'pointer', color: '#FF6600', font: 'inherit', fontWeight: 500 }}
+                            >
+                              {c.detail}
+                            </Box>
+                          </Tooltip>
+                        </Box>
+                      ) : renderStep(summarizeAction(pendingTest.actions[i] as any), c.ok ? 'ok' : 'fail', c.detail)}
+                    </Box>
+                  ))}
+                </Box>
+              );
+            }
+            return (
+              <DialogContentText sx={{ color: 'hsl(var(--muted-foreground))' }}>
+                Real run, not a dry run. A new "Demo:" record goes through{' '}
+                <strong style={{ color: 'hsl(var(--foreground))' }}>
+                  {(matchedWorkflow as any)?.name || 'the routing workflow'}
+                </strong>{' '}
+                and its actions actually happen.
+              </DialogContentText>
+            );
+          })()}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button
+            onClick={closeTest}
+            sx={{ height: 36, textTransform: 'none', color: 'hsl(var(--muted-foreground))' }}
+          >
+            Close
+          </Button>
+          {pendingTest && responseValidation[ruleTestKey(pendingTest.id)]?.state !== 'running' && (
+            <Button
+              onClick={() => pendingTest && runRuleTest(pendingTest)}
+              variant="contained"
+              sx={{
+                height: 36,
+                textTransform: 'none',
+                bgcolor: 'hsl(var(--primary))',
+                color: 'hsl(var(--primary-foreground))',
+                fontWeight: 500,
+                '&:hover': { bgcolor: 'hsl(var(--primary) / 0.9)' },
+              }}
+            >
+              {responseValidation[ruleTestKey(pendingTest.id)] ? 'Run again' : 'Run test'}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+
       {/* Test Rules Dialog */}
       <Dialog
         open={testModalOpen}
@@ -2104,6 +2734,11 @@ const IncidentRoutingEditorInner = ({
               <MenuItem value="manual" sx={{ fontSize: '0.8rem' }}>
                 Custom JSON payload
               </MenuItem>
+              {sortedRules.map((r) => (
+                <MenuItem key={`gen:${r.id}`} value={`gen:${r.id}`} sx={{ fontSize: '0.8rem' }}>
+                  Generate sample for rule: {r.name}
+                </MenuItem>
+              ))}
               {testRecords.map((rec) => {
                 const recId = rec.id || rec.key || 'unknown';
                 const recData = rec.data || rec;
@@ -2121,6 +2756,11 @@ const IncidentRoutingEditorInner = ({
             <Typography variant="caption" sx={{ fontWeight: 600, color: 'hsl(var(--foreground))' }}>
               Record Payload (JSON)
             </Typography>
+            {generatedSampleNote && (
+              <Typography variant="caption" sx={{ color: 'hsl(var(--muted-foreground))' }}>
+                {generatedSampleNote}
+              </Typography>
+            )}
             <TextField
               multiline
               rows={6}
@@ -2128,6 +2768,7 @@ const IncidentRoutingEditorInner = ({
               onChange={(e) => {
                 setCustomRecordJson(e.target.value);
                 setSelectedRecordId('manual');
+                setGeneratedSampleNote(null);
               }}
               error={!parsedTestContext}
               helperText={!parsedTestContext ? 'Invalid JSON format' : undefined}
@@ -2306,6 +2947,14 @@ const IncidentRoutingEditorInner = ({
           </Box>
         </DialogContent>
       </Dialog>
+      <DatastoreEntryEditDialog
+        open={!!sampleEntry}
+        item={sampleEntry}
+        orgId={currentOrgId}
+        fallbackCategory={entityCategory}
+        onClose={() => setSampleEntry(null)}
+      />
+      <AgentExecutionDrawer open={!!openAgentRun} onClose={() => setOpenAgentRun(null)} run={openAgentRun} />
     </Box>
   );
 };

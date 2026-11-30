@@ -58,6 +58,7 @@ import { useLocation, useNavigate } from '@/lib/router-compat';
 import { DATASTORE_CATEGORIES, RBACConfig, filterItemsByCategory } from '@/Shuffle-Core/datastore';
 import { CategoryAutomationsDialog } from '@/Shuffle-Core/components/CategoryAutomationsDialog';
 import { HighlightedFileEditor } from '@/Shuffle-Core/components/HighlightedFileEditor';
+import { DatastoreEntryEditDialog } from '@/Shuffle-Core/components/DatastoreEntryEditDialog';
 import { ShareAccessModal } from '@/components/common/ShareAccessModal';
 import { useSubOrgs } from '@/hooks/useSubOrgs';
 
@@ -67,6 +68,12 @@ export interface DatastoreItemRecord {
   category: string;
   created_at?: number;
   edited_at?: number;
+  // The API reports these as 'created' / 'edited' on some endpoints.
+  created?: number;
+  edited?: number;
+  tags?: string[];
+  updated_by?: string;
+  revision_id?: string;
   suborg_distribution?: string[];
   public_authorization?: string;
   rbac?: RBACConfig;
@@ -474,28 +481,6 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
     [location.pathname, location.search, navigate, categoryLocked]
   );
 
-  // Fetch categories
-  const fetchCategories = useCallback(async () => {
-    if (!orgId) return;
-    try {
-      const response = await fetch(getApiUrl(`/api/v1/orgs/${orgId}/get_categories`), {
-        headers: { Accept: 'application/json', ...getAuthHeader(orgId) },
-        credentials: 'include',
-      });
-      if (response.ok) {
-        const data = await response.json();
-        const list: string[] = Array.isArray(data) ? data : data.categories || [];
-        setCategories((prev) => Array.from(new Set([...STATIC_CATEGORIES, ...DEFAULT_CATEGORIES, ...list, ...prev])));
-      }
-    } catch {
-      // Fallback to defaults
-    }
-  }, [orgId]);
-
-  useEffect(() => {
-    fetchCategories();
-  }, [fetchCategories]);
-
   // Fetch cache items
   const fetchCache = useCallback(
     async (
@@ -790,60 +775,7 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
     }
   };
 
-  // Save Edit Item
-  const handleSaveEdit = async () => {
-    if (!activeItem) return;
 
-    let finalValue: any = formValue;
-    try {
-      finalValue = JSON.parse(formValue);
-    } catch {
-      finalValue = formValue;
-    }
-
-    setSavingItem(true);
-    try {
-      if (!orgId) {
-        setItems((prev) =>
-          prev.map((i) => (i.key === activeItem.key ? { ...i, value: finalValue } : i))
-        );
-        toast.success(`Entry "${activeItem.key}" updated`);
-        setEditDialogOpen(false);
-        return;
-      }
-
-      const payload = {
-        org_id: orgId,
-        key: activeItem.key,
-        value: toStringValue(finalValue),
-        category: activeItem.category || (selectedCategory === 'default' ? '' : selectedCategory),
-      };
-
-      const response = await fetch(getApiUrl(`/api/v1/orgs/${orgId}/set_cache`), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          ...getAuthHeader(orgId),
-        },
-        credentials: 'include',
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to update entry: ${response.status}`);
-      }
-
-      toast.success(`Entry "${activeItem.key}" updated successfully`);
-      setEditDialogOpen(false);
-      fetchCache(selectedCategory, page, pageSize);
-    } catch (err) {
-      console.error('[Datastore] update entry error:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to update entry');
-    } finally {
-      setSavingItem(false);
-    }
-  };
 
   // Delete initiation
   const handleInitiateDelete = (keys: string[]) => {
@@ -1031,9 +963,22 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
     }
   };
 
+  // Raw record details. The API reports timestamps as created_at/edited_at on some
+  // endpoints and created/edited on others, so read whichever one is present.
+  const recordCreated = (item?: DatastoreItemRecord | null) => item?.created_at ?? item?.created;
+  const recordEdited = (item?: DatastoreItemRecord | null) => item?.edited_at ?? item?.edited;
+  const recordTags = (item?: DatastoreItemRecord | null): string[] => {
+    const tags = item?.tags;
+    if (!Array.isArray(tags)) return [];
+    return tags.filter((tag) => typeof tag === 'string' && tag.trim().length > 0).map((tag) => tag.trim());
+  };
+
   // Category column only shown when looking at default category (query is empty, "default", or "all")
   const isDefaultCategory = !selectedCategory || selectedCategory === 'default' || selectedCategory === '' || selectedCategory === 'all';
   const totalColumns = (readOnly ? 2 : 4) + (isDefaultCategory ? 1 : 0);
+
+  const editTags = recordTags(activeItem);
+  const editSuborgs = Array.isArray(activeItem?.suborg_distribution) ? activeItem.suborg_distribution : [];
 
   return (
     <Box sx={{ width: '100%', p: embedded ? 0 : { xs: 1.5, md: 2.5 }, pb: categoryLocked ? 0 : '200px' }}>
@@ -1826,7 +1771,7 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
           },
         }}
       >
-        <DialogTitle sx={{ pb: 1, borderBottom: '1px solid hsl(var(--border))' }}>
+        <DialogTitle sx={{ pb: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, flexWrap: 'wrap' }}>
               <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '1rem', overflowWrap: 'anywhere' }}>
@@ -1975,7 +1920,7 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
           },
         }}
       >
-        <DialogTitle sx={{ fontWeight: 600, fontSize: '1rem', borderBottom: '1px solid hsl(var(--border))' }}>
+        <DialogTitle sx={{ fontWeight: 600, fontSize: '1rem' }}>
           Add Datastore Entry
         </DialogTitle>
         <DialogContent sx={{ py: 2.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -2039,79 +1984,18 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
       </Dialog>
 
       {/* Edit Entry Dialog */}
-      <Dialog
+      <DatastoreEntryEditDialog
         open={editDialogOpen}
+        item={activeItem}
+        orgId={orgId}
+        fallbackCategory={selectedCategory}
+        isDark={isDark}
         onClose={() => setEditDialogOpen(false)}
-        maxWidth="md"
-        fullWidth
-        PaperProps={{
-          sx: {
-            bgcolor: 'hsl(var(--card))',
-            border: '1px solid hsl(var(--border))',
-            borderRadius: 2,
-          },
+        onSaved={(saved, value) => {
+          if (!orgId) setItems((prev) => prev.map((i) => (i.key === saved.key ? { ...i, value } : i)));
+          else fetchCache(selectedCategory, page, pageSize);
         }}
-      >
-        <DialogTitle sx={{ fontWeight: 600, fontSize: '1rem', borderBottom: '1px solid hsl(var(--border))' }}>
-          Edit Datastore Entry
-        </DialogTitle>
-        <DialogContent sx={{ py: 2.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <TextField
-            label="Key"
-            size="small"
-            fullWidth
-            disabled
-            value={formKey}
-            sx={{ mt: 1, '& input': { fontFamily: 'monospace', fontSize: '0.88rem' } }}
-          />
-
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.85rem' }}>
-              Value (JSON or String)
-            </Typography>
-            <Button
-              size="small"
-              variant="text"
-              onClick={handleFormatJson}
-              sx={{ textTransform: 'none', fontSize: '0.75rem' }}
-            >
-              Format JSON
-            </Button>
-          </Box>
-
-          <HighlightedFileEditor
-            value={formValue}
-            onChange={(nextVal) => handleValueChange(nextVal)}
-            validateJson={false}
-            language="json"
-            minHeight={220}
-            maxHeight={360}
-          />
-          {!isJsonValid && (
-            <Typography variant="caption" sx={{ color: 'hsl(var(--muted-foreground))', px: 0.5 }}>
-              Value is not valid JSON (will be saved as raw string if submitted)
-            </Typography>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, py: 1.5, borderTop: '1px solid hsl(var(--border))' }}>
-          <Button
-            size="small"
-            onClick={() => setEditDialogOpen(false)}
-            sx={{ textTransform: 'none' }}
-          >
-            Cancel
-          </Button>
-          <Button
-            size="small"
-            variant="contained"
-            onClick={handleSaveEdit}
-            disabled={savingItem}
-            sx={{ textTransform: 'none', fontWeight: 600 }}
-          >
-            {savingItem ? 'Saving...' : 'Update Entry'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      />
 
       {/* Delete Confirmation Dialog */}
       <Dialog
@@ -2174,7 +2058,7 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
           },
         }}
       >
-        <DialogTitle sx={{ fontWeight: 600, fontSize: '1rem', borderBottom: '1px solid hsl(var(--border))' }}>
+        <DialogTitle sx={{ fontWeight: 600, fontSize: '1rem' }}>
           Add New Category
         </DialogTitle>
         <DialogContent sx={{ pt: 2.5, pb: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>

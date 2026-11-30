@@ -11,7 +11,9 @@
  *  - `variant="compact"` -> stacked full-width controls for the small popover
  */
 
-import { Box, Button, CircularProgress, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Autocomplete, Box, Button, CircularProgress, IconButton, InputAdornment, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Maximize2 } from 'lucide-react';
+import { PopupTextEditor } from '@/Shuffle-Core/components/PopupTextEditor';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthenticatedApps, AUTHENTICATED_APPS_QUERY_KEY } from '@/Shuffle-Core/useAuthenticatedApps';
@@ -21,20 +23,49 @@ import { getShuffleOpenApiAuthState, SHUFFLE_OPENAPI_APP_ID } from './moveAction
 import type { RoutingAction, RoutingActionType } from './IncidentRoutingEditor';
 
 export const ROUTING_ACTION_TYPE_LABELS: Record<RoutingActionType, string> = {
+  set_field: 'Set field',
   suggest_move: 'Move to tenant',
+  assign_to: 'Assign to',
+  add_comment: 'Add comment',
+  run_agent: 'Run AI Agent',
+  run_python: 'Run Python script',
+  // Legacy shortcuts, shown as "Set field" in the picker.
   set_severity: 'Set severity',
   set_status: 'Set status',
   set_priority: 'Set priority',
   add_label: 'Add label',
-  assign_to: 'Assign to',
-  add_comment: 'Add comment',
-  run_agent: 'Run AI Agent',
-  set_field: 'Set custom field',
+};
+
+/** Action types offered in the picker, in order. */
+export const ROUTING_MAIN_ACTION_TYPES: RoutingActionType[] = [
+  'set_field', 'suggest_move', 'assign_to', 'add_comment', 'run_agent', 'run_python',
+];
+
+const LEGACY_FIELD_FOR_TYPE: Partial<Record<RoutingActionType, string>> = {
+  set_severity: 'severity',
+  set_status: 'status',
+  set_priority: 'priority',
+  add_label: 'labels',
+};
+
+/** Turns legacy set_severity / set_status / set_priority / add_label into set_field. */
+export const normalizeLegacyRoutingAction = (a: RoutingAction): RoutingAction => {
+  const field = LEGACY_FIELD_FOR_TYPE[a.type];
+  return field ? { ...a, type: 'set_field', field, value: a.value ?? '' } : a;
 };
 
 export const ROUTING_SEVERITY_OPTIONS = ['Informational', 'Low', 'Medium', 'High', 'Critical'];
 export const ROUTING_STATUS_OPTIONS = ['New', 'In Progress', 'On Hold', 'Resolved', 'Closed'];
 export const ROUTING_PRIORITY_OPTIONS = ['Low', 'Medium', 'High', 'Urgent'];
+
+/** Value choices for a "Set field" action targeting a well-known field. */
+export const routingFieldValuePresets = (field?: string): string[] | null => {
+  const f = String(field || '').replace(/^rawOCSF\./, '');
+  return f === 'severity' ? ROUTING_SEVERITY_OPTIONS
+    : f === 'status' ? ROUTING_STATUS_OPTIONS
+    : f === 'priority' ? ROUTING_PRIORITY_OPTIONS
+    : null;
+};
 
 export const ROUTING_FIELD_SUGGESTIONS = [
   '*', // whole-object match: scans every string in the incident (auto base64-decoded)
@@ -42,6 +73,8 @@ export const ROUTING_FIELD_SUGGESTIONS = [
   'description',
   'source',
   'severity',
+  'status',
+  'priority',
   'labels',
   'observables.email',
   'observables.domain',
@@ -64,7 +97,8 @@ export const defaultRoutingAction = (type: RoutingActionType): RoutingAction => 
     case 'assign_to': return { type, value: '' };
     case 'add_comment': return { type, value: '' };
     case 'run_agent': return { type, value: '' };
-    case 'set_field': return { type, field: '', value: '' };
+    case 'set_field': return { type, field: 'severity', value: 'High' };
+    case 'run_python': return { type, value: '' };
   }
 };
 
@@ -74,11 +108,13 @@ export const routingActionValuePresets = (type: RoutingActionType): string[] | n
   : type === 'set_priority' ? ROUTING_PRIORITY_OPTIONS
   : null;
 
+
 export const routingActionValuePlaceholder = (type: RoutingActionType): string =>
   type === 'add_label' ? 'label name'
   : type === 'assign_to' ? 'user email or AI Agent'
   : type === 'add_comment' ? 'comment text'
   : type === 'run_agent' ? 'What should the AI agent do with this incident?'
+  : type === 'run_python' ? 'Python code to run with the record as input'
   : 'value';
 
 /** Returns an error string when the action is incomplete, otherwise null. */
@@ -237,6 +273,80 @@ export const resolveTenantRegionPatch = (
   };
 };
 
+
+const CUSTOM_FIELDS_KEY = 'shuffle-security_routing_custom_fields';
+const readCustomFields = (): string[] => {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(CUSTOM_FIELDS_KEY) : null;
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.trim()) : [];
+  } catch { return []; }
+};
+const saveCustomField = (field: string) => {
+  const f = field.trim();
+  if (!f || ROUTING_FIELD_SUGGESTIONS.includes(f)) return;
+  try {
+    const list = readCustomFields().filter((x) => x !== f);
+    window.localStorage.setItem(CUSTOM_FIELDS_KEY, JSON.stringify([f, ...list].slice(0, 50)));
+  } catch { /* ignore */ }
+};
+
+export interface RoutingFieldPathInputProps {
+  value: string;
+  onChange: (field: string) => void;
+  labels?: Record<string, string>;
+  /** Extra suggestions, e.g. keys found in real records of the selected category. */
+  extraOptions?: string[];
+  label?: string;
+  placeholder?: string;
+  sx?: any;
+  fullWidth?: boolean;
+}
+
+/** Field path picker: pick a suggestion or type your own path. Typed paths are remembered locally. */
+export const RoutingFieldPathInput = ({ value, onChange, labels, extraOptions, label, placeholder = 'Field path', sx, fullWidth }: RoutingFieldPathInputProps) => {
+  const [custom, setCustom] = useState<string[]>(() => readCustomFields());
+  const options = Array.from(new Set([...ROUTING_FIELD_SUGGESTIONS, ...custom, ...(extraOptions || []), ...(value ? [value] : [])]));
+  const commit = (v: string) => {
+    const f = v.trim();
+    if (f !== value) onChange(f);
+    if (f) { saveCustomField(f); setCustom(readCustomFields()); }
+  };
+  return (
+    <Autocomplete
+      freeSolo
+      autoSelect
+      size="small"
+      options={options}
+      value={value || null}
+      onChange={(_, v) => commit(typeof v === 'string' ? v : '')}
+      onInputChange={(_, v, reason) => { if (reason === 'input') onChange(v); }}
+      renderOption={(props, option) => (
+        <li {...props} key={option} style={{ fontSize: '0.8rem' }}>{labels?.[option] || option}</li>
+      )}
+      sx={sx}
+      fullWidth={fullWidth}
+      slotProps={{ popper: { sx: { zIndex: 9999 } } }}
+      renderInput={(params) => <TextField {...params} fullWidth label={label} placeholder={placeholder} />}
+    />
+  );
+};
+
+/** Expand button placed inside a text field, opening the shared popup editor. */
+export const ExpandEditorAdornment = ({ value, onChange, title }: { value: string; onChange: (v: string) => void; title: string }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Tooltip title="Open in editor">
+        <IconButton size="small" onClick={() => setOpen(true)} sx={{ p: 0.5, mr: -0.5, color: 'hsl(var(--muted-foreground))' }}>
+          <Maximize2 size={16} />
+        </IconButton>
+      </Tooltip>
+      <PopupTextEditor renderInline={false} open={open} onOpenChange={setOpen} value={value} onChange={onChange} title={title} mode="multiline" />
+    </>
+  );
+};
+
 export interface RoutingActionFieldsProps {
   action: RoutingAction;
   onChange: (patch: Partial<RoutingAction>) => void;
@@ -256,8 +366,10 @@ export const RoutingActionFields = ({
   menuZIndex,
 }: RoutingActionFieldsProps) => {
   const compact = variant === 'compact';
-  const valuePresets = routingActionValuePresets(action.type);
-  const multiline = action.type === 'add_comment' || action.type === 'run_agent';
+  const valueTitle = action.type === 'set_field' ? `Value for ${action.field || 'field'}` : action.type === 'run_agent' ? 'Agent prompt' : action.type === 'run_python' ? 'Python script' : 'Value';
+  const expand = compact ? null : <ExpandEditorAdornment value={action.value || ''} onChange={(v) => onChange({ value: v })} title={valueTitle} />;
+  const valuePresets = action.type === 'set_field' ? routingFieldValuePresets(action.field) : routingActionValuePresets(action.type);
+  const multiline = action.type === 'add_comment' || action.type === 'run_agent' || action.type === 'run_python';
 
   const menuProps = menuZIndex
     ? {
@@ -277,19 +389,19 @@ export const RoutingActionFields = ({
       flexWrap={compact ? 'nowrap' : 'wrap'}
       useFlexGap
       alignItems={compact ? 'stretch' : 'center'}
-      sx={compact ? { width: '100%' } : undefined}
+      sx={{ width: '100%' }}
     >
       <TextField
         size="small"
         select
-        value={action.type}
+        value={ROUTING_MAIN_ACTION_TYPES.includes(action.type) ? action.type : 'set_field'}
         onChange={(e) => onTypeChange(e.target.value as RoutingActionType)}
-        sx={compact ? undefined : { minWidth: 200 }}
+        sx={compact ? undefined : { flex: '0 0 200px' }}
         fullWidth={fullWidth}
         label={compact ? undefined : 'Action'}
         SelectProps={selectProps}
       >
-        {(Object.keys(ROUTING_ACTION_TYPE_LABELS) as RoutingActionType[]).map((t) => (
+        {ROUTING_MAIN_ACTION_TYPES.map((t) => (
           <MenuItem key={t} value={t} sx={{ fontSize: '0.8rem' }}>
             {ROUTING_ACTION_TYPE_LABELS[t]}
           </MenuItem>
@@ -319,55 +431,61 @@ export const RoutingActionFields = ({
       {action.type === 'suggest_move' && <MoveActionAuthNotice />}
 
       {action.type === 'set_field' && (
-        <TextField
-          size="small"
-          select
+        <RoutingFieldPathInput
           value={action.field || ''}
-          onChange={(e) => onChange({ field: e.target.value })}
-          SelectProps={{ ...(selectProps || {}), renderValue: (v) => (v as string) || 'Pick field…' }}
-          sx={compact ? undefined : { minWidth: 220 }}
+          onChange={(f) => {
+            const presets = routingFieldValuePresets(f);
+            onChange(presets && !presets.includes(String(action.value || '')) ? { field: f, value: presets[0] } : { field: f });
+          }}
+          placeholder="Pick or type field"
+          sx={compact ? { width: '100%' } : { flex: '3 1 0', minWidth: 280 }}
           fullWidth={fullWidth}
           label={compact ? undefined : 'Field'}
-        >
-          {ROUTING_FIELD_SUGGESTIONS.map((f) => (
-            <MenuItem key={f} value={f} sx={{ fontSize: '0.8rem' }}>{f}</MenuItem>
-          ))}
-          {action.field && !ROUTING_FIELD_SUGGESTIONS.includes(action.field) && (
-            <MenuItem value={action.field}>{action.field}</MenuItem>
-          )}
-        </TextField>
+        />
       )}
 
       {action.type !== 'suggest_move' && (
         valuePresets ? (
-          <TextField
+          <Autocomplete
+            freeSolo
+            autoSelect
             size="small"
-            select
+            disableClearable
+            options={valuePresets}
             value={action.value || ''}
-            onChange={(e) => onChange({ value: e.target.value })}
-            sx={compact ? undefined : { minWidth: 180 }}
-            fullWidth={fullWidth}
-            label={compact ? undefined : 'Value'}
-            SelectProps={selectProps}
-          >
-            {valuePresets.map((v) => (
-              <MenuItem key={v} value={v} sx={{ fontSize: '0.8rem' }}>{v}</MenuItem>
-            ))}
-          </TextField>
+            onChange={(_, v) => onChange({ value: typeof v === 'string' ? v : '' })}
+            onInputChange={(_, v, reason) => { if (reason === 'input') onChange({ value: v }); }}
+            sx={compact ? { width: '100%' } : { flex: '2 1 0', minWidth: 0 }}
+            slotProps={{ popper: { sx: { zIndex: menuZIndex || 9999 } } }}
+            renderOption={(props, option) => (
+              <li {...props} key={option} style={{ fontSize: '0.8rem' }}>{option}</li>
+            )}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label={compact ? undefined : 'Value'}
+                placeholder="Pick or type a custom value"
+                fullWidth
+                InputProps={{ ...params.InputProps, endAdornment: expand ? <InputAdornment position="end" sx={{ ml: 'auto' }}>{expand}</InputAdornment> : null }}
+              />
+            )}
+          />
         ) : (
           <TextField
             size="small"
             value={action.value || ''}
             onChange={(e) => onChange({ value: e.target.value })}
             placeholder={routingActionValuePlaceholder(action.type)}
-            sx={compact ? undefined : { flex: 1, minWidth: 200 }}
+            sx={compact ? undefined : { flex: '2 1 0', minWidth: 0 }}
             fullWidth={fullWidth}
             multiline={multiline}
             maxRows={multiline ? 6 : 1}
-            label={compact ? undefined : (action.type === 'run_agent' ? 'Agent prompt' : 'Value')}
+            InputProps={expand ? { endAdornment: <InputAdornment position="end">{expand}</InputAdornment> } : undefined}
+            label={compact ? undefined : (action.type === 'run_agent' ? 'Agent prompt' : action.type === 'run_python' ? 'Python script' : 'Value')}
           />
         )
       )}
+
     </Stack>
   );
 };

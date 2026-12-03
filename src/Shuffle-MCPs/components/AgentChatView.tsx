@@ -14,9 +14,9 @@
  * AGENT_OPEN_EXECUTION_EVENT so the host can open its own run view. Without a
  * listener the chat still works fully.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Box, Button, ButtonBase, CircularProgress, IconButton, InputBase, MenuItem, Popover, Select, Tooltip, Typography } from '@mui/material';
+import { Box, Button, ButtonBase, CircularProgress, Collapse, IconButton, InputBase, MenuItem, Popover, Select, Tooltip, Typography } from '@mui/material';
 import { Bookmark, History, MessageCirclePlus, Undo2 } from 'lucide-react';
 import ShuffleMarkdown from '@/Shuffle-Core/components/Markdown';
 import { getRunTitle, getTimeAgo } from '@/Shuffle-MCPs/components/AgentActivityList';
@@ -32,6 +32,7 @@ import {
   describeStep,
   formatDuration,
   getAnswersFromModelReplies,
+  getApprovalPreview,
   getAppsNeedingAuth,
   getCalloutTone,
   getChangedNodeIds,
@@ -43,6 +44,7 @@ import {
   getNodeLabels,
   getField,
   getQuickReplies,
+  quickReplyLabel,
   getResult,
   getRunIdleSeconds,
   getRunNodes,
@@ -117,6 +119,8 @@ const AgentStatusCode = ({ children, node: _node, ...props }: { children?: React
 const agentMarkdownComponents = { blockquote: AgentCallout, code: AgentStatusCode };
 
 const STALL_MS = 90 * 1000;
+// Space between the inline composer and the bottom of the window
+const CHAT_BOTTOM_GAP = 16;
 const RUN_POLL_MS = 3000;
 const RUN_STUCK_SECONDS = 120;
 const AUTH_WATCH_MS = 4000;
@@ -152,6 +156,8 @@ export interface AgentChatViewProps {
   stopping?: boolean;
   onRefresh: () => void;
   isAppAuthenticated: (appName: string, appId?: string | null) => boolean;
+  /** True while the auth list is loading or failed to load: no app is reported as missing auth then. */
+  authUnknown?: boolean;
   /** Opens the credentials flow for an app (AgentUI's app drawer, or the app page). */
   onAuthenticateApp: (app: { name: string; id: string; url?: string }) => void;
   onRefreshAuthenticatedApps: () => void;
@@ -264,7 +270,138 @@ const replySx = {
   borderColor: 'hsl(var(--border))',
 } as const;
 
-const statusLabel: Record<string, string> = { running: 'Running', waiting: 'Waiting', done: 'Done', failed: 'Failed' };
+// ── Motion ──
+// Keyframe names are global, declared once on the chat root. Items fade up once when they
+// mount (keys are stable, so updates don't replay it); agent replies reveal top to bottom.
+const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+const WARNING_COLOR = 'hsl(var(--warning, 38 92% 50%))';
+const chatMotionSx = {
+  '@keyframes chatItemIn': { from: { opacity: 0, transform: 'translateY(6px)' }, to: { opacity: 1, transform: 'none' } },
+  '@keyframes chatReveal': { from: { maskPosition: '0 100%', WebkitMaskPosition: '0 100%' }, to: { maskPosition: '0 0', WebkitMaskPosition: '0 0' } },
+  '@keyframes chatShimmer': { from: { backgroundPosition: '100% 0' }, to: { backgroundPosition: '-100% 0' } },
+  '@keyframes chatPulse': { '50%': { opacity: 0.3 } },
+  '@media (prefers-reduced-motion: reduce)': { '& *': { animation: 'none !important', transition: 'none !important' } },
+};
+const enterSx = { animation: `chatItemIn 260ms ${EASE_OUT} both` };
+// The mask is 220% tall with its edge at ~101%, so it starts fully hidden and ends fully shown
+const revealSx = {
+  ...enterSx,
+  maskImage: 'linear-gradient(to bottom, #000 46%, transparent 54%)',
+  WebkitMaskImage: 'linear-gradient(to bottom, #000 46%, transparent 54%)',
+  maskSize: '100% 220%',
+  WebkitMaskSize: '100% 220%',
+  animation: `chatItemIn 260ms ${EASE_OUT} both, chatReveal 750ms ease-out both`,
+};
+const shimmerSx = {
+  background: 'linear-gradient(90deg, hsl(var(--muted-foreground) / 0.55) 0%, hsl(var(--foreground)) 50%, hsl(var(--muted-foreground) / 0.55) 100%)',
+  backgroundSize: '200% 100%',
+  WebkitBackgroundClip: 'text',
+  backgroundClip: 'text',
+  color: 'transparent',
+  animation: 'chatShimmer 1.8s linear infinite',
+};
+
+// Errors are shown as one short line; the full text stays under the step's request and response
+const shortFailure = (text: string) => {
+  const clean = text.replace(/\s*\(available:[\s\S]*$/i, '').replace(/\s+/g, ' ').trim();
+  return clean.length > 160 ? `${clean.slice(0, 157)}...` : clean;
+};
+const stepId = (decision: ChatDecision) => decision.run_details?.id || `${decision.i}`;
+const stepKind = (decision: ChatDecision) => `${(decision.tool || '').toLowerCase()}|${(decision.action || '').toLowerCase()}`;
+
+// ── Approval card ──
+// A held step shown as what it will do: an action-specific preview, what approving covers, and the
+// exact parameters on request. Content comes from getApprovalPreview; old backends get the field rows.
+const approvalRowsSx = { display: 'grid', gridTemplateColumns: 'minmax(56px, max-content) minmax(0, 1fr)', columnGap: 1.5, rowGap: 0.5 } as const;
+const approvalLabelSx = { ...mutedSx, lineHeight: 1.55 };
+const approvalEyebrowSx = { ...mutedSx, fontSize: '0.6875rem', fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase' } as const;
+const approvalScrollSx = { whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowY: 'auto' } as const;
+const APPROVAL_SECRET_FIELD = /pass(word)?|secret|token|api[_-]?key|authori[sz]ation|cookie|private[_-]?key|credential/i;
+
+const ApprovalCard: React.FC<{ decision: ChatDecision; label: string; busy: boolean; onAnswer: (approve: boolean) => void }> = ({ decision, label, busy, onAnswer }) => {
+  const [showParameters, setShowParameters] = useState(false);
+  const preview = useMemo(() => getApprovalPreview(decision, label), [decision, label]);
+  const destructive = preview.kind === 'destructive';
+  const parameters = (decision.fields || []).filter((field) => field?.key && field.key !== 'approve');
+  const hasPreview = preview.rows.length > 0 || Boolean(preview.text) || preview.code !== undefined;
+
+  return (
+    <Box
+      role="group"
+      aria-label={`Approval needed: ${preview.title}`}
+      sx={{ my: 1.25, border: '1px solid', borderColor: destructive ? 'hsl(var(--destructive) / 0.5)' : 'hsl(var(--border))', borderRadius: '12px', bgcolor: 'hsl(var(--card))', flexShrink: 0, ...enterSx }}
+    >
+      <Box sx={{ px: 1.5, pt: 1.25, pb: 1 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
+          <Typography sx={approvalEyebrowSx}>Approval needed</Typography>
+          <Typography sx={{ ...mutedSx, ...(destructive ? { color: 'hsl(var(--destructive))' } : {}) }}>{preview.app} · {preview.kindLabel}</Typography>
+        </Box>
+        <Typography sx={{ ...textSx, fontWeight: 600, mt: 0.5 }}>{preview.title}</Typography>
+        {decision.reason && <Typography sx={{ ...mutedSx, mt: 0.25, lineHeight: 1.5 }}>{decision.reason}</Typography>}
+      </Box>
+
+      {preview.note && (
+        <Box sx={{ mx: 1.5, mb: 1, px: 1.25, py: 0.75, borderLeft: `2px solid ${WARNING_COLOR}`, borderRadius: '0 6px 6px 0', bgcolor: 'hsl(var(--muted) / 0.4)' }}>
+          <Typography sx={textSx}>{preview.note}</Typography>
+        </Box>
+      )}
+
+      {hasPreview && (
+        <Box sx={{ mx: 1.5, mb: 1.25, p: 1.25, borderRadius: '8px', border: '1px solid hsl(var(--border) / 0.6)', bgcolor: 'hsl(var(--muted) / 0.35)' }}>
+          {preview.rows.length > 0 && (
+            <Box sx={approvalRowsSx}>
+              {preview.rows.map((row, index) => (
+                <React.Fragment key={`${row.label}-${index}`}>
+                  <Typography sx={approvalLabelSx}>{row.label}</Typography>
+                  <Typography sx={{ ...textSx, wordBreak: 'break-word' }}>{row.value}</Typography>
+                </React.Fragment>
+              ))}
+            </Box>
+          )}
+          {preview.text && (
+            <Typography sx={{ ...textSx, ...approvalScrollSx, color: 'hsl(var(--muted-foreground))', maxHeight: 120, ...(preview.rows.length > 0 ? { mt: 1, pt: 1, borderTop: '1px solid hsl(var(--border) / 0.6)' } : {}) }}>
+              {preview.text}
+            </Typography>
+          )}
+          {preview.code !== undefined && (
+            <Box component="pre" sx={{ ...approvalScrollSx, m: 0, fontFamily: 'monospace', fontSize: '0.75rem', lineHeight: 1.5, color: 'hsl(var(--foreground))', maxHeight: 200 }}>
+              {preview.code || '(no code)'}
+            </Box>
+          )}
+        </Box>
+      )}
+
+      <Box sx={{ px: 1.5, py: 1, borderTop: '1px solid hsl(var(--border))', display: 'flex', flexDirection: 'column', gap: 1 }}>
+        {(preview.covers || destructive) && (
+          <Box sx={approvalRowsSx}>
+            <Typography sx={approvalLabelSx}>Covers</Typography>
+            <Typography sx={{ ...textSx, fontSize: '0.75rem' }}>{preview.covers || 'This one call only.'}</Typography>
+          </Box>
+        )}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Button size="small" variant="contained" disabled={busy} onClick={() => onAnswer(true)} sx={primaryActionButtonSx}>{preview.approveLabel}</Button>
+          <Button size="small" variant="outlined" disabled={busy} onClick={() => onAnswer(false)} sx={outlinedActionButtonSx}>Deny</Button>
+          {parameters.length > 0 && (
+            <Button size="small" onClick={() => setShowParameters((shown) => !shown)} aria-expanded={showParameters} sx={{ ...linkButtonSx, ml: 'auto' }}>
+              {showParameters ? 'Hide parameters' : 'Show parameters'}
+            </Button>
+          )}
+        </Box>
+        {/* Exactly what will be sent, so the approval is an informed one */}
+        <Collapse in={showParameters} unmountOnExit>
+          <Box component="pre" sx={{ ...mutedSx, ...approvalScrollSx, m: 0, p: 1, borderRadius: '8px', bgcolor: 'hsl(var(--muted) / 0.4)', fontFamily: 'monospace', maxHeight: 200 }}>
+            {[`${decision.tool} / ${decision.action}`, ...parameters.map((field) => {
+              const value = typeof field.value === 'string' ? field.value : JSON.stringify(field.value);
+              if (APPROVAL_SECRET_FIELD.test(field.key || '')) return `${field.key}: (hidden)`;
+              return `${field.key}: ${value.length > 300 ? `${value.slice(0, 300)}...` : value}`;
+            })].join('\n')}
+          </Box>
+        </Collapse>
+      </Box>
+    </Box>
+  );
+};
+
 const runNodeLabel: Record<string, string> = { done: 'Done', failed: 'Failed', skipped: 'Skipped', running: 'Running', waiting: 'Waiting', 'not run': 'Not run' };
 
 /** A workflow run the agent started, read from the execution itself. */
@@ -323,7 +460,7 @@ const RunCard: React.FC<{
     : `Workflow running${elapsed > 0 ? ` for ${formatDuration(elapsed)}` : ''}`;
 
   return (
-    <Box sx={{ my: 1, p: 1.25, border: '1px solid hsl(var(--border))', borderRadius: 2 }}>
+    <Box sx={{ my: 1, p: 1.5, border: '1px solid hsl(var(--border))', borderRadius: '12px', bgcolor: 'hsl(var(--card, var(--background)))', ...enterSx }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <Typography sx={{ ...textSx, flex: 1, fontWeight: 600 }}>{heading}</Typography>
         {!done && execution && <CircularProgress size={11} sx={{ color: 'hsl(var(--muted-foreground))' }} />}
@@ -337,7 +474,11 @@ const RunCard: React.FC<{
               {runNodeLabel[node.status]}
             </Typography>
           </Box>
-          {node.reason && <Typography sx={{ ...mutedSx, color: 'hsl(var(--destructive))', wordBreak: 'break-word' }}>{node.reason}</Typography>}
+          {node.reason && (
+            <Typography title={node.reason} sx={{ ...mutedSx, wordBreak: 'break-word', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+              {shortFailure(node.reason)}
+            </Typography>
+          )}
         </Box>
       ))}
       {idle > RUN_STUCK_SECONDS && (
@@ -371,6 +512,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   stopping = false,
   onRefresh,
   isAppAuthenticated,
+  authUnknown = false,
   onAuthenticateApp,
   onRefreshAuthenticatedApps,
   resolveUrl,
@@ -450,9 +592,68 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   const needsApproval = asksForApproval(questionText);
 
   const appsNeedingAuth = useMemo(() => getAppsNeedingAuth(decisions), [decisions]);
-  const pendingAuth = appsNeedingAuth.filter((app) => !isAppAuthenticated(app.name, app.id));
+  const pendingAuth = authUnknown ? [] : appsNeedingAuth.filter((app) => !isAppAuthenticated(app.name, app.id));
   const connectedAuth = appsNeedingAuth.filter((app) => isAppAuthenticated(app.name, app.id));
   const replies = waitingQuestion && !busy ? getQuickReplies(questionText) : [];
+
+  // The finished chat changed the workflow: preview it. The version reloads it after each edit.
+  const workflowEdits = decisions.filter((d) => (isAction(d, 'put_agent_update') || isAppliedRevert(d)) && getStepStatus(d) === 'done').length;
+  // On a workflow's page that workflow; otherwise the newest one the chat created or changed
+  const createdWorkflowId = [...getChatResources(decisions)].reverse().find((resource) => resource.kind === 'workflow')?.id || '';
+  const previewWorkflowId = workflowId || createdWorkflowId;
+  const showWorkflowPreview = finished && !!previewWorkflowId && (workflowEdits > 0 || !!createdWorkflowId);
+
+  // A failed step the agent later redid successfully (same tool and action) is a retry, not a failure
+  const recoveredSteps = useMemo(() => {
+    const recovered = new Set<string>();
+    decisions.forEach((decision, index) => {
+      if (getStepStatus(decision) !== 'failed') return;
+      const kind = stepKind(decision);
+      if (decisions.slice(index + 1).some((later) => stepKind(later) === kind && getStepStatus(later) === 'done')) recovered.add(stepId(decision));
+    });
+    return recovered;
+  }, [decisions]);
+
+  // Inline composer: the chat is a column exactly as tall as the rest of the screen. Only the
+  // messages scroll, so the composer under them never moves. Re-measured when shown or resized.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
+  // Whether the reader was at the bottom before the latest change; new content only follows them if so
+  const atBottomRef = useRef(true);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const [fillHeight, setFillHeight] = useState(0);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (composerContainer || !root) return undefined;
+    const measure = () => {
+      // Hidden (Start / Timeline tab): its top reads as 0, which would size it to the whole screen
+      if (root.getClientRects().length === 0) return;
+      // From the chat's top to the bottom of the window, nothing else. Its top is taken as if every
+      // container above were scrolled to the start, so scrolling never changes the size, and nothing
+      // around or below the chat in the host page is measured.
+      let top = root.getBoundingClientRect().top;
+      for (let el = root.parentElement; el; el = el.parentElement) top += el.scrollTop;
+      setFillHeight(Math.max(320, Math.floor(window.innerHeight - top - CHAT_BOTTOM_GAP)));
+    };
+    measure();
+    // Anything above the chat changing height moves it, so watch the page as well as the chat
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    observer?.observe(root);
+    observer?.observe(document.body);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [composerContainer]);
+
+  // The composer grows with its text up to 160px
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [input]);
 
   // Reset per-run state when a different run is shown
   useEffect(() => {
@@ -515,7 +716,8 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   // credentials until they exist, then carry on for them if that was all the
   // agent asked. A question that also wants approval waits for the user.
   useEffect(() => {
-    if (!watchingAuth || pendingAuth.length > 0) return undefined;
+    // While auth is unknown pendingAuth is empty too, which must not count as "connected"
+    if (!watchingAuth || authUnknown || pendingAuth.length > 0) return undefined;
     setWatchingAuth(false);
     const names = connectedAuth.map((app) => app.name).join(', ');
     const decisionId = waitingQuestion?.run_details?.id;
@@ -527,7 +729,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
     toast.success(`${names} connected. Continuing.`);
     onSubmit(decisionId, { answer: { index: questionIndex, value: `I've added the ${names} credentials.` } });
     return undefined;
-  }, [watchingAuth, pendingAuth.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [watchingAuth, authUnknown, pendingAuth.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!watchingAuth) return undefined;
@@ -541,10 +743,26 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
     if (pendingMessage && (pendingRecorded || (!busy && !isRunning))) setPendingMessage('');
   }, [pendingMessage, pendingRecorded, busy, isRunning]);
 
-  // Keep the newest message in view
+  // Keep the newest message in view. A new message always scrolls; new steps only
+  // follow along when the reader is already near the bottom, so reading isn't interrupted.
+  const scrolledRef = useRef<{ executionId: string; length: number }>({ executionId: '', length: 0 });
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' });
-  }, [thread.length, waitingQuestion?.run_details?.id, finished]);
+    const end = endRef.current;
+    if (!end) return;
+    const last = scrolledRef.current;
+    const freshChat = last.executionId !== executionId || last.length === 0;
+    const grew = thread.length > last.length || !!pendingMessage;
+    scrolledRef.current = { executionId, length: thread.length };
+    const behavior: ScrollBehavior = freshChat ? 'auto' : 'smooth';
+    // Inline: the thread is its own scroll area. Sidebar: AgentUI's panel scrolls, so scroll the end into view.
+    const scroller = composerContainer ? null : threadRef.current;
+    if (scroller) {
+      if (freshChat || grew || atBottomRef.current) scroller.scrollTo({ top: scroller.scrollHeight, behavior });
+      return;
+    }
+    const nearBottom = end.getBoundingClientRect().top - window.innerHeight < 320;
+    if (freshChat || grew || nearBottom) end.scrollIntoView({ block: 'end', behavior });
+  }, [composerContainer, fillHeight, executionId, thread.length, decisions.length, pendingMessage, busy, waitingQuestion?.run_details?.id, finished]);
 
   const changeMode = (value: 'auto' | 'ask') => {
     setMode(value);
@@ -621,57 +839,78 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   };
 
   const renderStep = (decision: ChatDecision) => {
-    const id = decision.run_details?.id || `${decision.i}`;
+    const id = stepId(decision);
     const stepStatus = getStepStatus(decision);
+    const retried = stepStatus === 'failed' && recoveredSteps.has(id);
+    const failedForGood = stepStatus === 'failed' && !retried;
+    const active = stepStatus === 'running' || stepStatus === 'waiting';
     const { label, details } = describeStep(decision, labels);
     const failure = getFailureReason(decision);
     const duration = getStepDuration(decision);
     const nodeIds = isAction(decision, 'put_agent_update') ? getChangedNodeIds(decision) : [];
     const open = !!openSteps[id];
+    const toggle = () => setOpenSteps((prev) => ({ ...prev, [id]: !prev[id] }));
+    const dotColor = active ? 'hsl(var(--primary))'
+      : retried ? WARNING_COLOR
+      : failedForGood ? 'hsl(var(--destructive))'
+      : 'hsl(var(--muted-foreground) / 0.45)';
+    const meta = retried ? 'Retried'
+      : failedForGood ? 'Failed'
+      : stepStatus === 'done' ? formatDuration(duration)
+      : stepStatus === 'waiting' ? 'Waiting'
+      : '';
 
     return (
-      <Box key={id} sx={{ py: 0.75 }}>
+      <Box key={id} sx={enterSx}>
         <Box
           role="button"
           tabIndex={0}
-          onClick={() => setOpenSteps((prev) => ({ ...prev, [id]: !prev[id] }))}
-          onKeyDown={(e) => { if (e.key === 'Enter') setOpenSteps((prev) => ({ ...prev, [id]: !prev[id] })); }}
-          sx={{ display: 'flex', gap: 1, alignItems: 'baseline', cursor: 'pointer' }}
+          aria-expanded={open}
+          onClick={toggle}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
+          sx={{
+            display: 'grid', gridTemplateColumns: '6px minmax(0, 1fr) auto', columnGap: 1.25, alignItems: 'baseline',
+            py: 0.375, cursor: 'pointer', borderRadius: 1,
+            '& .step-label': { transition: 'color 120ms' },
+            '&:hover .step-label, &:focus-visible .step-label': { color: 'hsl(var(--foreground))' },
+            '&:focus-visible': { outline: '2px solid hsl(var(--ring, var(--primary)))', outlineOffset: 2 },
+          }}
         >
-          <Typography sx={{ ...textSx, flex: 1 }}>{label}</Typography>
+          <Box sx={{
+            width: 6, height: 6, borderRadius: '50%', bgcolor: dotColor, transform: 'translateY(-1px)', transition: 'background-color 200ms',
+            animation: active ? 'chatPulse 1.2s ease-in-out infinite' : undefined,
+          }} />
+          <Typography className="step-label" sx={{ ...textSx, color: 'hsl(var(--foreground) / 0.82)', minWidth: 0, wordBreak: 'break-word' }}>{label}</Typography>
           <Typography sx={{
-            ...mutedSx,
-            flexShrink: 0,
-            color: stepStatus === 'failed' ? 'hsl(var(--destructive))' : 'hsl(var(--muted-foreground))',
+            ...mutedSx, fontVariantNumeric: 'tabular-nums',
+            color: retried ? WARNING_COLOR : failedForGood ? 'hsl(var(--destructive) / 0.85)' : 'hsl(var(--muted-foreground))',
           }}>
-            {stepStatus === 'done' ? formatDuration(duration) || statusLabel.done : statusLabel[stepStatus]}
+            {meta}
           </Typography>
+          {failure && (
+            <Typography title={failure} sx={{
+              ...mutedSx, gridColumn: '2 / 4', mt: 0.125, wordBreak: 'break-word',
+              display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+            }}>
+              {shortFailure(failure)}
+            </Typography>
+          )}
         </Box>
-        {decision.reason && <Typography sx={{ ...mutedSx, fontStyle: 'italic', mt: 0.25 }}>{decision.reason}</Typography>}
-        {failure && <Typography sx={{ ...mutedSx, color: 'hsl(var(--destructive))', mt: 0.25 }}>{failure}</Typography>}
-        {open && (
-          <Box sx={{ mt: 0.75, pl: 1.5, borderLeft: '2px solid hsl(var(--border))' }}>
+        <Collapse in={open} timeout={200} unmountOnExit>
+          <Box sx={{ ml: '16px', mt: 0.25, mb: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
             {details.map((detail, index) => {
-              const isUpdateStep = isAction(decision, 'put_agent_update');
-              const clickableDetail = Boolean(onFocusDecision && isUpdateStep);
+              const clickableDetail = Boolean(onFocusDecision && isAction(decision, 'put_agent_update'));
+              const focusDetail = () => onFocusDecision?.({ decisionId: id, operationIndex: index, changeText: detail });
               return (
                 <Typography
                   key={index}
                   role={clickableDetail ? 'button' : undefined}
                   tabIndex={clickableDetail ? 0 : undefined}
-                  onClick={clickableDetail ? () => onFocusDecision?.({
-                    decisionId: id,
-                    operationIndex: index,
-                    changeText: detail,
-                  }) : undefined}
+                  onClick={clickableDetail ? focusDetail : undefined}
                   onKeyDown={clickableDetail ? (e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      onFocusDecision?.({
-                        decisionId: id,
-                        operationIndex: index,
-                        changeText: detail,
-                      });
+                      focusDetail();
                     }
                   } : undefined}
                   sx={{
@@ -684,7 +923,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
                 </Typography>
               );
             })}
-            <Box sx={{ display: 'flex', gap: 1.5, mt: 0.5 }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25, mt: 0.25 }}>
               {onFocusDecision && (
                 <Button size="small" disableRipple onClick={() => onFocusDecision({ decisionId: id })} sx={linkButtonSx}>Show in timeline</Button>
               )}
@@ -692,19 +931,19 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
                 <Button size="small" disableRipple onClick={() => focusNode(nodeIds[0])} sx={linkButtonSx}>Show on canvas</Button>
               )}
               <Button size="small" disableRipple onClick={() => setRawSteps((prev) => ({ ...prev, [id]: !prev[id] }))} sx={linkButtonSx}>
-                {rawSteps[id] ? 'Hide request and response' : 'Show request and response'}
+                {rawSteps[id] ? 'Hide details' : 'Details'}
               </Button>
             </Box>
-            {rawSteps[id] && (
+            <Collapse in={!!rawSteps[id]} timeout={180} unmountOnExit>
               <Box component="pre" sx={{
                 fontSize: '0.6875rem', color: 'hsl(var(--muted-foreground))', bgcolor: 'hsl(var(--muted) / 0.4)',
-                borderRadius: 1, p: 1, mt: 0.75, maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+                borderRadius: '8px', p: 1, mt: 0.5, mb: 0, maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
               }}>
                 {JSON.stringify({ tool: decision.tool, action: decision.action, fields: decision.fields, result: getResult(decision) ?? decision.run_details?.raw_response }, null, 2)}
               </Box>
-            )}
+            </Collapse>
           </Box>
-        )}
+        </Collapse>
       </Box>
     );
   };
@@ -730,10 +969,10 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
       if (!cleanUserText) return null;
       const until = workflowId && !working ? revertPoints[item.key] : 0;
       return (
-        <Box key={item.key} sx={{ display: 'flex', justifyContent: 'flex-end', my: 1.25, pr: 1, '&:hover .revert-to-here': { opacity: 1 } }}>
+        <Box key={item.key} sx={{ display: 'flex', justifyContent: 'flex-end', my: 1.5, pr: 1.5, pt: 1.25, ...enterSx, '&:hover .revert-to-here': { opacity: 1 } }}>
           <Box sx={{
-            ...textSx, position: 'relative', maxWidth: '85%', px: 1.5, py: 1, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-            bgcolor: 'hsl(var(--muted))', border: '1px solid hsl(var(--border))', borderRadius: '12px 12px 2px 12px',
+            ...textSx, position: 'relative', maxWidth: '85%', px: 1.75, py: 1.125, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+            bgcolor: 'hsl(var(--muted))', borderRadius: '16px 16px 4px 16px',
           }}>
             {cleanUserText}
             {!!until && (
@@ -762,42 +1001,59 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
 
     if (item.type === 'agent') {
       return (
-        <Box key={item.key} sx={{ ...textSx, my: 1.25, '& p': { my: 0.5 } }}>
+        <Box key={item.key} sx={{ ...textSx, ...revealSx, my: 1.5, minWidth: 0, '& pre, & table': { maxWidth: '100%', overflowX: 'auto' }, '& p': { my: 0.75 }, '& > *:first-of-type > *:first-child': { mt: 0 } }}>
           <ShuffleMarkdown components={agentMarkdownComponents}>{item.text}</ShuffleMarkdown>
         </Box>
       );
     }
 
-    // Steps: the live group stays open, finished ones fold into one line
+    // Steps: one quiet line. The live group shows what the agent is doing now; finished ones fold away.
     const live = item.key === liveGroupKey;
     const open = openGroups[item.key] ?? live;
-    const failed = item.steps.filter((step) => getStepStatus(step) === 'failed').length;
+    const failedSteps = item.steps.filter((step) => getStepStatus(step) === 'failed');
+    const retriedCount = failedSteps.filter((step) => recoveredSteps.has(stepId(step))).length;
+    const failedCount = failedSteps.length - retriedCount;
     const starts = item.steps.map((s) => toSeconds(s.run_details?.started_at)).filter(Boolean);
     const ends = item.steps.map((s) => toSeconds(s.run_details?.completed_at)).filter(Boolean);
     const duration = starts.length && ends.length ? Math.max(...ends) - Math.min(...starts) : 0;
+    const current = item.steps[item.steps.length - 1];
+    // The reason is written in the present tense ("Looking up actions for Gmail..."), the label in the past
+    const currentText = current ? (current.reason || describeStep(current, labels).label) : 'Working';
+    const toggleGroup = () => setOpenGroups((prev) => ({ ...prev, [item.key]: !open }));
 
-    const stepIds = new Set(item.steps.map((step) => step.run_details?.id || `${step.i}`));
+    const stepIds = new Set(item.steps.map(stepId));
     const groupRuns = runs.filter((run) => stepIds.has(run.decisionId));
 
     return (
       <React.Fragment key={item.key}>
-      <Box sx={{ my: 1, border: '1px solid hsl(var(--border))', borderRadius: 2, bgcolor: 'hsl(var(--muted) / 0.2)' }}>
-        <Box
-          role="button"
-          tabIndex={0}
-          onClick={() => setOpenGroups((prev) => ({ ...prev, [item.key]: !open }))}
-          onKeyDown={(e) => { if (e.key === 'Enter') setOpenGroups((prev) => ({ ...prev, [item.key]: !open })); }}
-          sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: 0.75, cursor: 'pointer' }}
+      <Box sx={{ my: 1, ...enterSx }}>
+        <ButtonBase
+          onClick={toggleGroup}
+          aria-expanded={open}
+          sx={{
+            ...mutedSx, display: 'flex', justifyContent: 'flex-start', gap: 0.75, maxWidth: '100%', py: 0.375, borderRadius: 1,
+            textAlign: 'left', transition: 'color 120ms',
+            '&:hover, &.Mui-focusVisible': { color: 'hsl(var(--foreground))' },
+            '&:hover .group-toggle, &.Mui-focusVisible .group-toggle': { opacity: 1 },
+          }}
         >
-          <Typography sx={{ ...mutedSx, flex: 1 }}>
-            {live ? 'Working' : 'Worked'}{duration > 0 ? ` for ${formatDuration(duration)}` : ''}
-            {` · ${item.steps.length} step${item.steps.length === 1 ? '' : 's'}`}
-            {failed > 0 ? ` · ${failed} failed` : ''}
-          </Typography>
-          {live && <CircularProgress size={11} sx={{ color: 'hsl(var(--muted-foreground))' }} />}
-          <Typography sx={mutedSx}>{open ? 'Hide' : 'Show'}</Typography>
-        </Box>
-        {open && <Box sx={{ px: 1.25, pb: 0.5, borderTop: '1px solid hsl(var(--border))' }}>{item.steps.map(renderStep)}</Box>}
+          {live ? (
+            <Box component="span" sx={{ ...shimmerSx, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentText}</Box>
+          ) : (
+            <Box component="span" sx={{ minWidth: 0 }}>
+              Worked{duration > 0 ? ` for ${formatDuration(duration)}` : ''}
+              {` · ${item.steps.length} step${item.steps.length === 1 ? '' : 's'}`}
+              {retriedCount > 0 && <Box component="span" sx={{ color: WARNING_COLOR }}>{` · ${retriedCount} retried`}</Box>}
+              {failedCount > 0 && <Box component="span" sx={{ color: 'hsl(var(--destructive) / 0.85)' }}>{` · ${failedCount} failed`}</Box>}
+            </Box>
+          )}
+          <Box component="span" className="group-toggle" sx={{ flexShrink: 0, opacity: 0.6, transition: 'opacity 120ms' }}>{open ? 'Hide' : 'Show'}</Box>
+        </ButtonBase>
+        <Collapse in={open} timeout={220}>
+          <Box sx={{ mt: 0.5, ml: '2px', pl: 1.5, borderLeft: '1px solid hsl(var(--border))', display: 'flex', flexDirection: 'column' }}>
+            {item.steps.map(renderStep)}
+          </Box>
+        </Collapse>
       </Box>
       {groupRuns.map((run) => (
         <RunCard
@@ -817,25 +1073,24 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
       const { label } = describeStep(waitingApproval, labels);
       const approvalId = waitingApproval.run_details.id;
       return (
-        <Box sx={{ my: 1.25, p: 1.5, border: '1px solid hsl(var(--border))', borderRadius: 2, bgcolor: 'hsl(var(--muted) / 0.25)' }}>
-          <Typography sx={textSx}>The agent wants to: {label}</Typography>
-          {waitingApproval.reason && <Typography sx={{ ...mutedSx, mt: 0.5 }}>{waitingApproval.reason}</Typography>}
-          <Box sx={{ display: 'flex', gap: 1, mt: 1.25 }}>
-            <Button size="small" variant="contained" disabled={busy} onClick={() => onSubmit(approvalId, { approve: 'true' })} sx={primaryActionButtonSx}>Approve</Button>
-            <Button size="small" variant="outlined" disabled={busy} onClick={() => onSubmit(approvalId, { approve: 'false' })} sx={outlinedActionButtonSx}>Deny</Button>
-          </Box>
-        </Box>
+        <ApprovalCard
+          key={approvalId}
+          decision={waitingApproval}
+          label={label}
+          busy={busy}
+          onAnswer={(approve) => onSubmit(approvalId, { approve: approve ? 'true' : 'false' })}
+        />
       );
     }
     if (!waitingQuestion) return null;
 
     return (
-      <Box sx={{ my: 1 }}>
+      <Box sx={{ my: 1, ...enterSx }}>
         {connectedAuth.map((app) => (
           <Typography key={app.id} sx={{ ...mutedSx, mb: 0.75 }}>{app.name} connected</Typography>
         ))}
         {pendingAuth.map((app) => (
-          <Box key={app.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.25, mb: 1, border: '1px solid hsl(var(--border))', borderRadius: 2, bgcolor: 'hsl(var(--muted) / 0.25)' }}>
+          <Box key={app.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.25, mb: 1, border: '1px solid hsl(var(--border))', borderRadius: '12px', bgcolor: 'hsl(var(--muted) / 0.25)' }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography sx={textSx}>Connect {app.name}</Typography>
               <Typography sx={mutedSx}>
@@ -850,7 +1105,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
         {replies.length > 0 && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
             {replies.map((reply) => (
-              <Button key={reply} size="small" variant="outlined" onClick={() => send(reply)} sx={replySx}>{reply}</Button>
+              <Button key={reply} size="small" variant="outlined" onClick={() => send(reply)} sx={replySx} title={reply}>{quickReplyLabel(reply)}</Button>
             ))}
           </Box>
         )}
@@ -861,13 +1116,13 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   const renderSummary = () => {
     if (!finished) return null;
     const problems: { text: string; nodeId?: string; decisionId?: string; decisionIndex?: number }[] = [
-      ...appsNeedingAuth.filter((app) => !isAppAuthenticated(app.name, app.id)).map((app) => ({ text: `${app.name} needs credentials before it can run`, nodeId: undefined as string | undefined })),
+      ...pendingAuth.map((app) => ({ text: `${app.name} needs credentials before it can run`, nodeId: undefined as string | undefined })),
       ...getWorkflowProblems(decisions),
     ];
     if (problems.length === 0) return null;
 
     return (
-      <Box sx={{ my: 1.25, p: 1.5, border: '1px solid hsl(var(--border))', borderRadius: 2 }}>
+      <Box sx={{ my: 1.25, p: 1.5, border: '1px solid hsl(var(--border))', borderRadius: '12px', ...enterSx }}>
         {problems.length > 0 && (
           <>
             <Typography sx={{ ...mutedSx, mb: 0.5 }}>Needs attention before running</Typography>
@@ -957,38 +1212,48 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   const canType = !busy && (!isRunning || !!waitingQuestion);
 
   const composer = (
-    <>
     <Box
       component="form"
       onSubmit={(e) => { e.preventDefault(); send(); }}
+      onClick={() => inputRef.current?.focus()}
       sx={{
-        border: waitingQuestion ? '1px solid hsl(var(--foreground) / 0.4)' : '1px solid hsl(var(--border))',
-        borderRadius: 2,
-        bgcolor: 'hsl(var(--background))',
-        px: 1.25,
-        pt: 1,
-        pb: 0.75,
+        border: '1px solid',
+        borderColor: waitingQuestion ? 'hsl(var(--foreground) / 0.4)' : 'hsl(var(--border))',
+        borderRadius: '14px',
+        bgcolor: 'hsl(var(--card, var(--background)))',
+        boxShadow: '0 6px 24px hsl(0 0% 0% / 0.12)',
+        px: 1.5,
+        pt: 1.25,
+        pb: 0.875,
+        cursor: 'text',
+        transition: 'border-color 150ms, box-shadow 150ms',
+        '&:focus-within': { borderColor: 'hsl(var(--foreground) / 0.35)', boxShadow: '0 8px 28px hsl(0 0% 0% / 0.16)' },
       }}
     >
       <Box
         component="textarea"
+        ref={inputRef}
         value={input}
         disabled={!canType}
         placeholder={composerPlaceholder}
-        rows={2}
+        rows={1}
+        aria-label="Message the agent"
         onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setInput(e.target.value)}
         onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             send();
           }
         }}
         sx={{
-          width: '100%', border: 'none', outline: 'none', resize: 'none', bgcolor: 'transparent',
-          color: 'hsl(var(--foreground))', fontFamily: 'inherit', fontSize: '0.8125rem', lineHeight: 1.5, maxHeight: 160,
+          display: 'block', width: '100%', border: 'none', outline: 'none', resize: 'none', bgcolor: 'transparent', p: 0,
+          color: 'hsl(var(--foreground))', fontFamily: 'inherit', fontSize: '0.875rem', lineHeight: 1.5, maxHeight: 160, overflowY: 'auto',
+          transition: 'height 120ms ease-out',
+          '&::placeholder': { color: 'hsl(var(--muted-foreground) / 0.8)' },
+          '&:disabled': { cursor: 'default' },
         }}
       />
-      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.5, mt: 0.75 }}>
         {workflowId && (
           <Tooltip title="Auto-build makes changes right away. Ask before changing shows a plan and waits for your OK.">
             <Select
@@ -996,6 +1261,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
               variant="standard"
               disableUnderline
               value={mode}
+              onClick={(e) => e.stopPropagation()}
               onChange={(e) => changeMode(e.target.value as 'auto' | 'ask')}
               sx={{ fontSize: '0.75rem', color: 'hsl(var(--muted-foreground))' }}
             >
@@ -1006,15 +1272,14 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
         )}
         <Box sx={{ flex: 1 }} />
         {isRunning && !waitingQuestion ? (
-          <Button size="small" variant="outlined" disabled={stopping} onClick={onStop} sx={outlinedActionButtonSx}>{stopping ? 'Stopping...' : 'Stop'}</Button>
+          <Button size="small" variant="outlined" disabled={stopping} onClick={onStop} sx={{ ...outlinedActionButtonSx, borderRadius: '8px', px: 1.5 }}>{stopping ? 'Stopping...' : 'Stop'}</Button>
         ) : (
-          <Button type="submit" size="small" variant="contained" disabled={!canType || !input.trim()} sx={primaryActionButtonSx}>
+          <Button type="submit" size="small" variant="contained" disabled={!canType || !input.trim()} sx={{ ...primaryActionButtonSx, borderRadius: '8px', px: 1.5, transition: 'background-color 150ms, color 150ms' }}>
             {busy ? 'Sending...' : 'Send'}
           </Button>
         )}
       </Box>
     </Box>
-    </>
   );
 
   const renderRevertConfirm = () => {
@@ -1247,57 +1512,105 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   return (
     // contentPaddingX is plain pixels: MUI multiplies numeric spacing values by
     // the theme's 8px unit, so 15 would become 120px.
-    <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0, pl: contentPaddingX ? `${contentPaddingX}px` : 0, pr: contentPaddingX ? `${contentPaddingX}px` : 0 }}>
+    <Box
+      ref={rootRef}
+      sx={{
+        ...chatMotionSx,
+        display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0,
+        height: composerContainer ? undefined : (fillHeight || undefined),
+        pl: contentPaddingX ? `${contentPaddingX}px` : 0, pr: contentPaddingX ? `${contentPaddingX}px` : 0,
+      }}
+    >
       {headerActionsContainer
         ? createPortal(headerActions, headerActionsContainer)
         : <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.25 }}>{headerActions}</Box>}
       {renderHistory()}
-      {!executionId && !busy && thread.length === 0 && (
-        <Box sx={{ py: 3, textAlign: 'center' }}>
-          <Typography sx={{ ...textSx, fontWeight: 600 }}>Chat with the agent</Typography>
-          <Typography sx={{ ...mutedSx, mt: 0.5 }}>
-            Ask questions or describe a change. Each step shows as the agent works, and it asks when it needs something from you.
-          </Typography>
+
+      <Box
+        ref={threadRef}
+        onScroll={(e: React.UIEvent<HTMLDivElement>) => {
+          const el = e.currentTarget;
+          atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+        sx={{
+          flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0,
+          ...(composerContainer ? {} : { overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', pb: 1 }),
+        }}
+      >
+        {!executionId && !busy && thread.length === 0 && (
+          <Box sx={{ my: 'auto', py: 3, textAlign: 'center', ...enterSx }}>
+            <Typography sx={{ ...textSx, fontWeight: 600 }}>Chat with the agent</Typography>
+            <Typography sx={{ ...mutedSx, mt: 0.5 }}>
+              Ask questions or describe a change. Each step shows as the agent works, and it asks when it needs something from you.
+            </Typography>
+          </Box>
+        )}
+
+        {thread.map(renderItem)}
+        {pendingMessage && !pendingRecorded && renderItem({ type: 'user', text: pendingMessage, key: 'pending-message' })}
+        {/* Starting a run or sending a reply waits for the agent's first LLM round, which takes a while */}
+        {(busy || working) && !liveGroupKey && (busy || lastItem) && (
+          <Box sx={{ my: 1, py: 0.375, ...enterSx }}>
+            <Box component="span" sx={{ ...mutedSx, ...shimmerSx }}>Thinking</Box>
+          </Box>
+        )}
+        {renderWaiting()}
+        {showWorkflowPreview && !workflowId && (
+          <Button
+            variant="outlined"
+            size="small"
+            disableRipple
+            onClick={() => {
+              // Opens the workflow with this chat in its agent panel; the chat is in the workflow's history from here on
+              const auth = String((execution as { authorization?: unknown } | undefined)?.authorization || '');
+              const target = `/workflows/${previewWorkflowId}?agent_execution_id=${encodeURIComponent(executionId)}${auth ? `&agent_authorization=${encodeURIComponent(auth)}` : ''}`;
+              if (onOpenPage) onOpenPage(target);
+              else window.location.assign(target);
+            }}
+            sx={{ my: 1.5, textTransform: 'none', borderRadius: '10px', ...enterSx }}
+          >
+            Go to Workflow
+          </Button>
+        )}
+        {renderSummary()}
+        {renderResourceLinks()}
+        {renderRevertConfirm()}
+
+        {stopped && (
+          <Box sx={{ my: 1, p: 1.25, border: '1px solid hsl(var(--destructive) / 0.4)', borderRadius: '12px', ...enterSx }}>
+            <Typography sx={textSx}>The agent stopped ({status.toLowerCase()}). Send a message to start a new chat.</Typography>
+          </Box>
+        )}
+
+        {(stalled || pollWarning || error) && (
+          <Box sx={{ my: 1, p: 1.25, border: '1px solid hsl(var(--border))', borderRadius: '12px', ...enterSx }}>
+            <Typography sx={textSx}>
+              {error || pollWarning || `No progress for ${formatDuration(stalledFor / 1000)}. The agent may be stuck.`}
+            </Typography>
+            {(stalled || pollWarning) && (
+              <Box sx={{ display: 'flex', gap: 1.5, mt: 0.75 }}>
+                <Button size="small" disableRipple onClick={onRefresh} sx={linkButtonSx}>Check again</Button>
+                <Button size="small" disableRipple onClick={onStop} sx={linkButtonSx}>Stop the agent</Button>
+              </Box>
+            )}
+          </Box>
+        )}
+        {/* '1px', not 1: MUI reads 1 as 100%, which made this a full-height blank block */}
+        <Box ref={endRef} sx={{ height: '1px', flexShrink: 0 }} />
+      </Box>
+
+      {composerContainer ? createPortal(composer, composerContainer) : (
+        // Outside the scrolling thread, so it never moves. The fade above it softens messages scrolling under its edge.
+        <Box sx={{
+          position: 'relative', flexShrink: 0, pt: 1, pb: 1.5,
+          '&::before': {
+            content: '""', position: 'absolute', left: 0, right: 0, top: -20, height: 20, pointerEvents: 'none',
+            background: 'linear-gradient(to bottom, hsl(var(--background) / 0), hsl(var(--background)))',
+          },
+        }}>
+          {composer}
         </Box>
       )}
-
-      {thread.map(renderItem)}
-      {pendingMessage && !pendingRecorded && renderItem({ type: 'user', text: pendingMessage, key: 'pending-message' })}
-      {/* Starting a run or sending a reply waits for the agent's first LLM round, which takes a while */}
-      {(busy || working) && !liveGroupKey && (busy || lastItem) && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, my: 1, px: 1.25, py: 0.75, border: '1px solid hsl(var(--border))', borderRadius: 2, bgcolor: 'hsl(var(--muted) / 0.2)' }}>
-          <Typography sx={{ ...mutedSx, flex: 1 }}>Working</Typography>
-          <CircularProgress size={11} sx={{ color: 'hsl(var(--muted-foreground))' }} />
-        </Box>
-      )}
-      {renderWaiting()}
-      {renderSummary()}
-      {renderResourceLinks()}
-      {renderRevertConfirm()}
-
-      {stopped && (
-        <Box sx={{ my: 1, p: 1.25, border: '1px solid hsl(var(--destructive) / 0.4)', borderRadius: 2 }}>
-          <Typography sx={textSx}>The agent stopped ({status.toLowerCase()}). Send a message to start a new chat.</Typography>
-        </Box>
-      )}
-
-      {(stalled || pollWarning || error) && (
-        <Box sx={{ my: 1, p: 1.25, border: '1px solid hsl(var(--border))', borderRadius: 2 }}>
-          <Typography sx={textSx}>
-            {error || pollWarning || `No progress for ${formatDuration(stalledFor / 1000)}. The agent may be stuck.`}
-          </Typography>
-          {(stalled || pollWarning) && (
-            <Box sx={{ display: 'flex', gap: 1.5, mt: 0.75 }}>
-              <Button size="small" disableRipple onClick={onRefresh} sx={linkButtonSx}>Check again</Button>
-              <Button size="small" disableRipple onClick={onStop} sx={linkButtonSx}>Stop the agent</Button>
-            </Box>
-          )}
-        </Box>
-      )}
-
-      <Box ref={endRef} sx={{ height: 1 }} />
-
-      {composerContainer ? createPortal(composer, composerContainer) : <Box sx={{ mt: 1.5 }}>{composer}</Box>}
     </Box>
   );
 };

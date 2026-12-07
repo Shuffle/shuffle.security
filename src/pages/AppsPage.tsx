@@ -273,6 +273,8 @@ export default function AppsPage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.2 }}
           >
+            {/* Section headings for page structure; hidden to keep the existing look */}
+            <Typography component="h2" sx={{ position: 'absolute', width: '1px', height: '1px', p: 0, m: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }}>Browse integrations by category</Typography>
             {/* Category Grid */}
             <Box
               sx={{
@@ -338,6 +340,7 @@ export default function AppsPage() {
               })}
             </Box>
 
+            <Typography component="h2" sx={{ position: 'absolute', width: '1px', height: '1px', p: 0, m: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }}>Search integrations</Typography>
             {/* Singul Search Component */}
             <Box
               sx={{

@@ -25,6 +25,13 @@ import ReactMarkdown from "react-markdown";
 import { openSourcePlan, pricingPlansData, featuresData } from "../views/pricingData.js";
 import { usePageMeta } from "../usePageMeta";
 
+// App runs (in thousands) the pricing slider offers: 10 to 300 in steps of 10
+function clampAppRuns(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 10;
+  return Math.min(300, Math.max(10, Math.round(n / 10) * 10));
+}
+
 const PricingPage = ({
   theme,
   stripeKey,
@@ -62,9 +69,11 @@ const PricingPage = ({
     selectedDeployment === "Self-Hosted" ? "open source" : "scale"
   );
   const [scaleValue, setScaleValue] = useState(
-    (typeof window !== "undefined" && window.location?.search)
-      ? new URLSearchParams(window.location.search).get("app_runs") || 10
-      : 10
+    clampAppRuns(
+      (typeof window !== "undefined" && window.location?.search)
+        ? new URLSearchParams(window.location.search).get("app_runs")
+        : null
+    )
   );
   const [currentFeatureTitle, setCurrentFeatureTitle] =
     useState("Core Features");
@@ -1071,11 +1080,13 @@ const PricingPage = ({
     const failUrl = `${window.location.origin}/pricing?admin_tab=billingstats&payment=failure`;
 
     let quantity;
+    // Checkout only offers the amounts the slider offers
+    const safeScale = clampAppRuns(scaleValue);
 
     if (billingCycle === "monthly") {
-      quantity = scaleValue / 10
+      quantity = safeScale / 10
     } else {
-      quantity = (scaleValue / 10) * 12
+      quantity = (safeScale / 10) * 12
     }
 
     redirectToCheckout(priceItem, quantity, successUrl, failUrl);

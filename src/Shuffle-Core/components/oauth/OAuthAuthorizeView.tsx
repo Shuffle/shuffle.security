@@ -102,7 +102,17 @@ export interface OAuthScopeDetail {
   badge?: string;
 }
 
+function safeRedirectUri(raw: string | null): string {
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    if (u.protocol === 'https:') return raw;
+    if (u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return raw;
+  } catch { /* invalid */ }
+  return '';
+}
 // Predefined catalog of OAuth 2.0 / 2.1 scopes for Shuffle Applications and Integrations
+
 const PREDEFINED_SCOPES: Record<string, OAuthScopeDetail> = {
   // Identity & Account Scopes
   'openid': {
@@ -646,7 +656,8 @@ export const OAuthAuthorizeView: React.FC<OAuthAuthorizeViewProps> = ({
     queryParams.get('backend_url') ||
     queryParams.get('iss') ||
     '';
-  const redirectUri = queryParams.get('redirect_uri') || '';
+  // Only web callbacks: https, or http to this machine for local tools. Other schemes are dropped.
+  const redirectUri = safeRedirectUri(queryParams.get('redirect_uri'));
   const scopeParam = queryParams.get('scope') || queryParams.get('scopes') || '';
   const state = queryParams.get('state') || '';
   const responseType = queryParams.get('response_type') || 'code';

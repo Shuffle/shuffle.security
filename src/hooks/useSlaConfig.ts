@@ -110,7 +110,8 @@ function normalize(input: unknown): SlaConfig {
 }
 
 function getSnapshot(): SlaConfig {
-  const raw = localStorage.getItem(LOCAL_SLA_KEY);
+  let raw: string | null = null;
+  try { raw = typeof window === 'undefined' ? null : window.localStorage.getItem(LOCAL_SLA_KEY); } catch { raw = null; }
   if (raw === _cachedRaw) return _cached;
   _cachedRaw = raw;
   try {

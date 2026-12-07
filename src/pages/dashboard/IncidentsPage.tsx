@@ -1579,6 +1579,7 @@ const IncidentsPage = () => {
   const sharedResyncIds = useSyncExternalStore(
     resyncState.subscribe,
     resyncState.getAll,
+    resyncState.getAll,
   );
   const allResyncingIds = useMemo(() => {
     const ids = new Set(sharedResyncIds);

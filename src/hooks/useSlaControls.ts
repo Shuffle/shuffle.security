@@ -74,7 +74,8 @@ export function normalizeSlaControls(input: unknown): SlaControls {
 let _cached = DEFAULT_SLA_CONTROLS;
 let _cachedRaw: string | null = null;
 function getSnapshot(): SlaControls {
-  const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(LOCAL_KEY);
+  let raw: string | null = null;
+  try { raw = typeof window === 'undefined' ? null : window.localStorage.getItem(LOCAL_KEY); } catch { raw = null; }
   if (raw === _cachedRaw) return _cached;
   _cachedRaw = raw;
   try { _cached = raw ? normalizeSlaControls(JSON.parse(raw)) : DEFAULT_SLA_CONTROLS; } catch { _cached = DEFAULT_SLA_CONTROLS; }

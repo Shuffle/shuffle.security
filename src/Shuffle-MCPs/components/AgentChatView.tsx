@@ -1562,10 +1562,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
             disableRipple
             onClick={() => {
               // Opens the workflow with this chat in its agent panel; the chat is in the workflow's history from here on
-              const auth = String((execution as { authorization?: unknown } | undefined)?.authorization || '');
-              const target = `/workflows/${previewWorkflowId}?agent_execution_id=${encodeURIComponent(executionId)}${auth ? `&agent_authorization=${encodeURIComponent(auth)}` : ''}`;
-              if (onOpenPage) onOpenPage(target);
-              else window.location.assign(target);
+              openResource({ url: `/workflows/${previewWorkflowId}` } as ChatResource);
             }}
             sx={{ my: 1.5, textTransform: 'none', borderRadius: '10px', ...enterSx }}
           >

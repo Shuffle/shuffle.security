@@ -79,17 +79,21 @@ const DEFAULT_SIDEBAR_TABS: Record<SidebarTabKey, boolean> = ALL_SIDEBAR_KEYS.re
 );
 
 // Shared external store so all consumers react to changes instantly
+// Server rendering has no usable localStorage, so reads fall back to defaults there.
+function readLocal(key: string): string | null {
+  try { return typeof window === 'undefined' ? null : window.localStorage.getItem(key); } catch { return null; }
+}
 const listeners = new Set<() => void>();
 function subscribe(cb: () => void) { listeners.add(cb); return () => { listeners.delete(cb); }; }
 function getSnapshot(): EntityValue {
-  return (localStorage.getItem(LOCAL_CACHE_KEY) as EntityValue) || DEFAULT;
+  return (readLocal(LOCAL_CACHE_KEY) as EntityValue) || DEFAULT;
 }
 function getAutomationSnapshot(): boolean {
-  const val = localStorage.getItem(LOCAL_AUTOMATION_KEY);
+  const val = readLocal(LOCAL_AUTOMATION_KEY);
   return val === null ? true : val === 'true';
 }
 function getAutoMergeThreadSnapshot(): boolean {
-  const val = localStorage.getItem(LOCAL_AUTO_MERGE_THREAD_KEY);
+  const val = readLocal(LOCAL_AUTO_MERGE_THREAD_KEY);
   return val === null ? true : val === 'true';
 }
 
@@ -97,7 +101,7 @@ let _cachedSidebarTabs: Record<SidebarTabKey, boolean> = DEFAULT_SIDEBAR_TABS;
 let _cachedSidebarTabsRaw: string | null = null;
 
 function getSidebarTabsSnapshot(): Record<SidebarTabKey, boolean> {
-  const raw = localStorage.getItem(LOCAL_SIDEBAR_TABS_KEY);
+  const raw = readLocal(LOCAL_SIDEBAR_TABS_KEY);
   if (raw === _cachedSidebarTabsRaw) return _cachedSidebarTabs;
   _cachedSidebarTabsRaw = raw;
   try {
@@ -151,7 +155,7 @@ function normalizeTaskStatuses(arr: unknown): TaskStatusOption[] {
 }
 
 function getTaskStatusesSnapshot(): TaskStatusOption[] {
-  const raw = localStorage.getItem(LOCAL_TASK_STATUSES_KEY);
+  const raw = readLocal(LOCAL_TASK_STATUSES_KEY);
   if (raw === _cachedTaskStatusesRaw) return _cachedTaskStatuses;
   _cachedTaskStatusesRaw = raw;
   try {

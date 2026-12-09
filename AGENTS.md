@@ -60,3 +60,4 @@ See `docs/AGENTS.md` for documentation rules.
 - Third-party agents: NEVER use `git` commands or read `.git/` files. This does not apply to the Lovable agent, which commits its changes as the platform requires.
 - NEVER introduce background polling or continuous polling loops in executions (`shuffle-shared` / `shaffuru`). Executions must be stateless and never continuously use CPU waiting for results; they must handle state transitions recursively via callbacks/self-requests.
 - Lists with ListPaginationBar get page state from usePersistentListPage (spread its barProps), so remembering and loading behavior changes in one place.
+- Shared Usecases resolve destination links through their product URL helper, not the host router, so embedded Automation pages open Security-only pages in Security.

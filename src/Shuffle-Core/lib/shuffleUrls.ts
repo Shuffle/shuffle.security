@@ -219,6 +219,10 @@ export const getShuffleSecurityBaseUrl = (): string => {
 
   // 2. Current browser origin
   if (typeof window !== 'undefined') {
+    // An embedded Core host can use a custom domain without port 3001.
+    if (window.location.port !== '3001' && getCurrentShuffleProduct() === 'core') {
+      return 'https://shuffle.security';
+    }
     // If not running on port 3001 and not on shuffler.io, we are directly on Shuffle Security
     if (window.location.port !== '3001' && !window.location.hostname.includes('shuffler.io')) {
       return window.location.origin;

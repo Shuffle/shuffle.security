@@ -52,6 +52,8 @@ import {
 } from '@shuffleio/shuffle-mcps';
 import AiAgentPromptsEditor from '@/Shuffle-Core/components/AiAgentPromptsEditor';
 import { getAuthHeader, getShuffleCoreWorkflowUrl } from '../api';
+import { getUsecaseHref, navigateUsecaseLink } from '../lib/usecaseLinks';
+import { getShuffleSecurityUrl } from '../lib/shuffleUrls';
 import {
   type IntegrationItem,
   fetchAppsCached,
@@ -2793,7 +2795,7 @@ const IntegrationStatusLite = React.memo(function IntegrationStatusLite({
               startIcon={<ExternalLink size={14} />}
               onClick={() => {
                 setPopoverFor(null);
-                if (typeof window !== 'undefined') window.location.href = '/incidents';
+                if (typeof window !== 'undefined') window.location.href = getUsecaseHref('/incidents');
               }}
               sx={{
                 justifyContent: 'flex-start',
@@ -3309,8 +3311,8 @@ function AiIncidentHandlingPromptsBlock() {
           AI Agent prompts
         </Typography>
         <Button
-          component={Link}
-          to="/incidents"
+          component="a"
+          href={getUsecaseHref('/incidents')}
           size="small"
           variant="outlined"
           sx={{ textTransform: 'none' }}
@@ -3328,8 +3330,8 @@ function AiIncidentHandlingPromptsBlock() {
           AI Agent prompts · {prompts.length} active
         </Typography>
         <Button
-          component={Link}
-          to="/incidents"
+          component="a"
+          href={getUsecaseHref('/incidents')}
           size="small"
           sx={{ textTransform: 'none', fontSize: '0.75rem', color: primaryColor }}
         >
@@ -4041,7 +4043,7 @@ function UsecaseDetailContent({
           description: 'To unregister monitors or adjust monitoring groups, manage them in the Monitors view.',
           action: {
             label: 'Open Monitors',
-            onClick: () => navigate('/monitors'),
+            onClick: () => navigateUsecaseLink('/monitors', navigate),
           },
         });
       }
@@ -4644,7 +4646,7 @@ function UsecaseDetailContent({
                   <Button
                     size="small"
                     variant="outlined"
-                    onClick={() => navigate('/monitors')}
+                    onClick={() => navigateUsecaseLink('/monitors', navigate)}
                     sx={{
                       textTransform: 'none',
                       fontSize: '0.75rem',
@@ -4804,7 +4806,7 @@ function UsecaseDetailContent({
                 <Button
                   size="small"
                   variant="outlined"
-                  onClick={() => navigate(detailHealth.primaryProblem?.actionUrl || '/admin/runtime-locations')}
+                  onClick={() => navigateUsecaseLink(detailHealth.primaryProblem?.actionUrl || '/admin/runtime-locations', navigate)}
                   sx={{
                     fontSize: '0.75rem',
                     borderColor: 'hsl(var(--destructive))',
@@ -4840,8 +4842,8 @@ function UsecaseDetailContent({
               >
                 <span>IOC feeds and Threat feeds are the same thing.</span>
                 <Box
-                  component={Link}
-                  to="/incidents/threat-feeds"
+                  component="a"
+                  href={getUsecaseHref('/incidents/threat-feeds')}
                   sx={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -4957,11 +4959,11 @@ function UsecaseDetailContent({
             })
           : null;
         const navProps = flow.customAction.url
-          ? { component: 'a' as const, href: flow.customAction.url, target: '_blank', rel: 'noopener noreferrer' }
+          ? { component: 'a' as const, href: getUsecaseHref(flow.customAction.url), target: '_blank', rel: 'noopener noreferrer' }
           : flow.customAction.href
-            ? { component: Link, to: !isAuthenticated && flow.customAction.modal === 'add-host'
-                ? `/login?view=${encodeURIComponent('/monitors?add_host=true')}`
-                : flow.customAction.href }
+            ? { component: 'a' as const, href: !isAuthenticated && flow.customAction.modal === 'add-host'
+                ? getShuffleSecurityUrl(`/login?view=${encodeURIComponent('/monitors?add_host=true')}`)
+                : getUsecaseHref(flow.customAction.href) }
             : null;
         return (
           <Box sx={{ p: 2.5, borderRadius: 2, border: 'none', bgcolor: 'transparent', mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
@@ -7305,7 +7307,7 @@ export function UsecaseCard({
           description: 'To unregister monitors or adjust monitoring groups, manage them in the Monitors view.',
           action: {
             label: 'Open Monitors',
-            onClick: () => navigate('/monitors'),
+            onClick: () => navigateUsecaseLink('/monitors', navigate),
           },
         });
       }
@@ -7634,7 +7636,7 @@ export function UsecaseCard({
                       ? (e: React.MouseEvent) => {
                           e.stopPropagation();
                           e.preventDefault();
-                          navigate('/monitors');
+                          navigateUsecaseLink('/monitors', navigate);
                         }
                       : canDisable
                         ? handleToggle
@@ -7719,10 +7721,10 @@ export function UsecaseCard({
               >
                 <Button
                   {...(flow.customAction.url
-                    ? { component: 'a' as const, href: flow.customAction.url, target: '_blank', rel: 'noopener noreferrer' }
-                    : { component: Link, to: !isAuthenticated && flow.customAction.modal === 'add-host'
-                        ? `/login?view=${encodeURIComponent('/monitors?add_host=true')}`
-                        : flow.customAction.href })}
+                    ? { component: 'a' as const, href: getUsecaseHref(flow.customAction.url), target: '_blank', rel: 'noopener noreferrer' }
+                    : { component: 'a' as const, href: !isAuthenticated && flow.customAction.modal === 'add-host'
+                        ? getShuffleSecurityUrl(`/login?view=${encodeURIComponent('/monitors?add_host=true')}`)
+                        : getUsecaseHref(flow.customAction.href || '') })}
                   size="small"
                   variant="contained"
                   disableElevation

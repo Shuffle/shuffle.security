@@ -15,6 +15,7 @@ import { TrendingUp, TrendingDown, Activity } from 'lucide-react';
 const useIsSupport = (): boolean => false;
 import type { UsecaseOutcome } from '../lib/outcomes';
 import { getShuffleCoreUrl } from '../api';
+import { getUsecaseHref } from '../lib/usecaseLinks';
 import { navigateToShuffleCore, isShuffleCoreUrl } from '@/lib/authHandoff';
 
 /** Frontend routes we know exist in src/App.tsx — used by the support-only
@@ -359,9 +360,10 @@ export function UsecaseOutcomeSection({
                   <Box key={entry.key} sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                     {(() => {
                       const iocCategory = iocCategoryByKey?.[entry.key];
-                      const href = entry.href || (iocCategory
+                      const rawHref = entry.href || (iocCategory
                         ? getShuffleCoreUrl(`/admin?tab=datastore&category=${encodeURIComponent(iocCategory)}`)
                         : undefined);
+                      const href = rawHref ? getUsecaseHref(rawHref) : undefined;
                       const external = entry.external || !!iocCategory;
                       const clickable = !!entry.onClick || !!href;
                       const label = (
@@ -466,7 +468,8 @@ export function UsecaseOutcomeSection({
         const explicit: OutcomeCta | null = nextActionHref && nextActionLabel
           ? { href: nextActionHref, label: nextActionLabel, external: /^https?:/i.test(nextActionHref) }
           : null;
-        const cta = explicit || deriveCta(outcome, sourceId);
+        const rawCta = explicit || deriveCta(outcome, sourceId);
+        const cta = rawCta?.href ? { ...rawCta, href: getUsecaseHref(rawCta.href) } : rawCta;
         if (!cta) return null;
         const helper = outcome.isEmpty
           ? (outcome.emptyReason === 'not_enabled'

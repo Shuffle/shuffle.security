@@ -4813,7 +4813,7 @@ const AgentUI: React.FC<AgentUIProps> = ({
     answers: Record<string, any>,
     isContinuation?: boolean,
   ) => {
-    if (!execution?.execution_id || !execution?.authorization) return;
+    if (!execution?.execution_id) return;
 
     if (isContinuation) {
       try {
@@ -4851,15 +4851,16 @@ const AgentUI: React.FC<AgentUIProps> = ({
     const wfId = execution.workflow?.id || execution.execution_id;
     const params = new URLSearchParams({
       reference_execution: execution.execution_id,
-      authorization: execution.authorization,
       answer: 'true',
       note: JSON.stringify(newArgument),
       agentic: 'true',
       decision_id: decisionId,
     });
+    // Without the run's own authorization the answer is sent as the signed-in user.
+    if (execution.authorization) params.set('authorization', execution.authorization);
     // The backend needs the Agentic action ID to find the start node, or it
     // fails with "No Agentic Start node found … during workflow continuation".
-    const nodeId = await resolveAgentNodeId(execution.execution_id, execution.authorization);
+    const nodeId = await resolveAgentNodeId(execution.execution_id, execution.authorization || '');
     params.set('node_id', nodeId || 'null');
     try {
       const resp = await fetch(resolveUrl(`/api/v1/workflows/${wfId}/run?${params.toString()}`), {
@@ -4876,7 +4877,7 @@ const AgentUI: React.FC<AgentUIProps> = ({
         setQuestionAnswers({});
         setContinuationText('');
         setTimeout(() => {
-          getExecution(execution.execution_id!, execution.authorization!);
+          getExecution(execution.execution_id!, execution.authorization);
         }, 600);
       }
     } catch (err) {

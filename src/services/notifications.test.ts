@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe('continueAgentExecution', () => {
-  it('looks up the authorization when the link does not carry it', async () => {
+  it('answers as the signed-in user when the link carries no run authorization', async () => {
     const calls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       calls.push(String(url));
@@ -39,7 +39,7 @@ describe('continueAgentExecution', () => {
 
     const run = new URL(calls.find((c) => c.includes('/run?')) ?? '', 'https://x.local');
     expect(run.pathname).toContain('/api/v1/workflows/wf1/run');
-    expect(run.searchParams.get('authorization')).toBe('auth1');
+    expect(run.searchParams.get('authorization')).toBeNull();
     expect(run.searchParams.get('answer')).toBe('false');
     expect(run.searchParams.get('decision_id')).toBe('dec1');
     expect(run.searchParams.get('node_id')).toBe('node1');

@@ -508,8 +508,9 @@ const FormInput = (defaultprops: any) => {
 		const currentExecutionId = overrideExecutionId || execution_id
 		const currentAuthorization = overrideAuthorization || authorization
 		const isUserInputAnswer = answer !== undefined && answer !== null
-		if (isUserInputAnswer && (!currentExecutionId || !currentAuthorization)) {
-			toast.error("This link is missing the details needed to answer. Open it again from the original message.")
+		// Without the run's own authorization the answer is sent as the signed-in user
+		if (isUserInputAnswer && (!currentExecutionId || (!currentAuthorization && isLoggedIn !== true))) {
+			toast.error(!currentExecutionId ? "This link is missing the details needed to answer. Open it again from the original message." : "Log in to answer this, or open the link from the original message again.")
 			setDisableButtons(false)
 			setButtonClicked("")
 			return
@@ -561,7 +562,10 @@ const FormInput = (defaultprops: any) => {
 		}
 
 		if (isUserInputAnswer) {
-			url += `?reference_execution=${encodeURIComponent(currentExecutionId)}&authorization=${encodeURIComponent(currentAuthorization)}&answer=${encodeURIComponent(String(answer))}`
+			url += `?reference_execution=${encodeURIComponent(currentExecutionId)}&answer=${encodeURIComponent(String(answer))}`
+			if (currentAuthorization) {
+				url += `&authorization=${encodeURIComponent(currentAuthorization)}`
+			}
 			data = {}
 			fetchBody.method = "GET"
 

@@ -189,9 +189,10 @@ export const continueAgentExecution = async (params: {
   // ones embedded in the approval form URL (legacy / Shuffle Core path).
   const fromUrl = parseAgentApprovalParams(notification.reference_url);
   const executionId = notification.execution_id || fromUrl?.executionId || '';
-  let authorization = fromUrl?.authorization || '';
-  // The link may lack the run's authorization (questions found directly on an
-  // incident's agent runs). Read the decision from it regardless.
+  // Without the run's own authorization (questions found directly on an
+  // incident's agent runs) the request is sent as the signed-in user:
+  // shuffleFetch always carries their session. Read the decision regardless.
+  const authorization = fromUrl?.authorization || '';
   let decisionId = fromUrl?.decisionId || '';
   let urlNodeId = fromUrl?.nodeId || '';
   if (!fromUrl && notification.reference_url) {
@@ -203,15 +204,14 @@ export const continueAgentExecution = async (params: {
   }
 
   // Look the run up once when anything needed to continue it is missing.
-  const needsLookup = !authorization || (!nodeId && !urlNodeId) || !notification.workflow_id;
+  const needsLookup = (!nodeId && !urlNodeId) || !notification.workflow_id;
   const resolved = executionId && needsLookup
     ? await resolveAgentContinuationTargets(executionId, authorization)
-    : { nodeId: '', workflowId: '', authorization: '' };
-  if (!authorization) authorization = resolved.authorization;
+    : { nodeId: '', workflowId: '' };
 
-  if (!executionId || !authorization) {
+  if (!executionId) {
     throw new Error(
-      'Missing execution_id / authorization for agent continuation. ' +
+      'Missing execution_id for agent continuation. ' +
       'The notification did not include the data needed to resume the run.',
     );
   }
@@ -230,10 +230,10 @@ export const continueAgentExecution = async (params: {
 
   const qs = new URLSearchParams({
     reference_execution: executionId,
-    authorization,
     answer: approve ? 'true' : 'false',
     agentic: 'true',
   });
+  if (authorization) qs.set('authorization', authorization);
   if (decisionId) qs.set('decision_id', decisionId);
   // The backend needs the Agentic action ID to find the start node, and the
   // REAL workflow ID for the path — the workflow ID is NOT the execution ID.

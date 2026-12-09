@@ -1210,12 +1210,20 @@ const FormInput = (defaultprops: any) => {
 		})
 		.then((responseJson) => {
 			if (responseJson?.success == false) {
-				toast.error(responseJson?.reason || "This form link is no longer valid.")
+				// Stay on the form: leaving for the forms list hides what went wrong
+				const invalidReason = responseJson?.reason || "This form link is no longer valid."
+				toast.error(invalidReason)
 				setExecutionLoading(false)
 				setExecutionRunning(false)
-				setDisableButtons(true)
 				stop()
-				navigate("/forms")
+				if ((answer !== undefined && answer !== null) || (sourceNode !== undefined && sourceNode !== null && sourceNode.length > 0)) {
+					// An approval link that cannot be read cannot be answered either
+					setDisableButtons(true)
+					setMessage(invalidReason)
+				} else {
+					// A regular form can still be submitted as a new run
+					setDisableButtons(false)
+				}
 				return
 			}
 

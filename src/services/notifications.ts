@@ -189,8 +189,25 @@ export const continueAgentExecution = async (params: {
   // ones embedded in the approval form URL (legacy / Shuffle Core path).
   const fromUrl = parseAgentApprovalParams(notification.reference_url);
   const executionId = notification.execution_id || fromUrl?.executionId || '';
-  const authorization = fromUrl?.authorization || '';
-  const decisionId = fromUrl?.decisionId || '';
+  let authorization = fromUrl?.authorization || '';
+  // The link may lack the run's authorization (questions found directly on an
+  // incident's agent runs). Read the decision from it regardless.
+  let decisionId = fromUrl?.decisionId || '';
+  let urlNodeId = fromUrl?.nodeId || '';
+  if (!fromUrl && notification.reference_url) {
+    try {
+      const u = new URL(notification.reference_url, 'https://placeholder.local');
+      decisionId = u.searchParams.get('decision_id') || '';
+      urlNodeId = u.searchParams.get('node_id') || '';
+    } catch { /* not a URL */ }
+  }
+
+  // Look the run up once when anything needed to continue it is missing.
+  const needsLookup = !authorization || (!nodeId && !urlNodeId) || !notification.workflow_id;
+  const resolved = executionId && needsLookup
+    ? await resolveAgentContinuationTargets(executionId, authorization)
+    : { nodeId: '', workflowId: '', authorization: '' };
+  if (!authorization) authorization = resolved.authorization;
 
   if (!executionId || !authorization) {
     throw new Error(
@@ -220,11 +237,7 @@ export const continueAgentExecution = async (params: {
   if (decisionId) qs.set('decision_id', decisionId);
   // The backend needs the Agentic action ID to find the start node, and the
   // REAL workflow ID for the path — the workflow ID is NOT the execution ID.
-  const needsLookup = !nodeId && !fromUrl?.nodeId || !notification.workflow_id;
-  const resolved = needsLookup
-    ? await resolveAgentContinuationTargets(executionId, authorization)
-    : { nodeId: '', workflowId: '' };
-  const resolvedNodeId = nodeId || fromUrl?.nodeId || resolved.nodeId;
+  const resolvedNodeId = nodeId || urlNodeId || resolved.nodeId;
   qs.set('node_id', resolvedNodeId || 'null');
   if (noteParam) qs.set('note', noteParam);
 

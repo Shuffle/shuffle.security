@@ -492,9 +492,10 @@ export const runAgent = async (request: AgentRunRequest): Promise<AgentRunRespon
 export const resolveAgentContinuationTargets = async (
   executionId: string,
   authorization: string,
-): Promise<{ nodeId: string; workflowId: string }> => {
-  const empty = { nodeId: '', workflowId: '' };
-  if (!executionId || !authorization) return empty;
+): Promise<{ nodeId: string; workflowId: string; authorization: string }> => {
+  const empty = { nodeId: '', workflowId: '', authorization: '' };
+  // Without an authorization the signed-in session is used to read the run.
+  if (!executionId) return empty;
   try {
     const resp = await fetch(getApiUrl('/api/v1/streams/results'), {
       method: 'POST',
@@ -513,6 +514,7 @@ export const resolveAgentContinuationTargets = async (
     return {
       nodeId: agentAction?.action?.id || '',
       workflowId: data?.workflow?.id || '',
+      authorization: typeof data?.authorization === 'string' ? data.authorization : '',
     };
   } catch {
     return empty;

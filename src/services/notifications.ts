@@ -241,7 +241,11 @@ export const continueAgentExecution = async (params: {
   if (!res.ok) {
     throw new Error(`Agent continue failed (${res.status})`);
   }
-  // The endpoint returns 200 with an execution body on success — we don't
-  // need the body, just the status.
+  // A 200 can still carry `success: false` (already answered, expired
+  // authorization). Only report success when the backend accepted the answer.
+  const body = await res.json().catch(() => null);
+  if (body && body.success === false) {
+    throw new Error(body.reason || 'The agent did not accept the answer.');
+  }
   return true;
 };

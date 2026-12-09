@@ -233,9 +233,10 @@ const FormInput = (defaultprops: any) => {
 	// Error messages etc
 	const [executionInfo, setExecutionInfo] = useState("");
 	const handleValidateForm = (executionArgument) => {
+		const answeringStep = (answer !== undefined && answer !== null) || (foundSourcenode !== undefined && foundSourcenode !== null)
 		const questions = (inputQuestions && inputQuestions.length > 0) 
 			? inputQuestions 
-			: (workflow?.input_questions && workflow?.input_questions.length > 0) 
+			: (!answeringStep && workflow?.input_questions && workflow?.input_questions.length > 0) 
 				? workflow.input_questions 
 				: []
 
@@ -263,6 +264,12 @@ const FormInput = (defaultprops: any) => {
 					return false
 				}
 			}
+			return true
+		}
+
+		// An approval step only requires the questions it shows. Workflow questions
+		// that are not part of this step must never block Continue.
+		if (answeringStep) {
 			return true
 		}
 
@@ -498,10 +505,15 @@ const FormInput = (defaultprops: any) => {
 		if (event !== null && event !== undefined) {
 			event.preventDefault()
 		}
-		const isUserInputAnswer = answer !== undefined && execution_id !== undefined && authorization !== undefined
-
 		const currentExecutionId = overrideExecutionId || execution_id
 		const currentAuthorization = overrideAuthorization || authorization
+		const isUserInputAnswer = answer !== undefined && answer !== null
+		if (isUserInputAnswer && (!currentExecutionId || !currentAuthorization)) {
+			toast.error("This link is missing the details needed to answer. Open it again from the original message.")
+			setDisableButtons(false)
+			setButtonClicked("")
+			return
+		}
 
 		stop()
 		setMessage(isUserInputAnswer ? "Question answered. You may close this window." : "")
@@ -548,17 +560,23 @@ const FormInput = (defaultprops: any) => {
 			withCredentials: true,
 		}
 
-		if (answer !== undefined && currentExecutionId !== undefined && currentAuthorization !== undefined) {
-			url += `?reference_execution=${currentExecutionId}&authorization=${currentAuthorization}&answer=${answer}`
+		if (isUserInputAnswer) {
+			url += `?reference_execution=${encodeURIComponent(currentExecutionId)}&authorization=${encodeURIComponent(currentAuthorization)}&answer=${encodeURIComponent(String(answer))}`
 			data = {}
 			fetchBody.method = "GET"
 
 			if (executionArgument !== undefined && executionArgument !== null) {
+				var noteStr = ""
 				try {
-					const noteStr = typeof executionArgument === "string" ? executionArgument : JSON.stringify(executionArgument)
-					url += "&note=" + encodeURIComponent(noteStr)
+					noteStr = typeof executionArgument === "string" ? executionArgument : JSON.stringify(executionArgument)
 				} catch (e) {
-					url += "&note=" + encodeURIComponent(String(executionArgument))
+					noteStr = String(executionArgument)
+				}
+
+				// Nothing typed: do not send an empty note
+				const emptyNote = typeof executionArgument === "object" && Object.values(executionArgument).every((value) => value === "")
+				if (noteStr !== "" && !emptyNote) {
+					url += "&note=" + encodeURIComponent(noteStr)
 				}
 			}
 
@@ -582,7 +600,7 @@ const FormInput = (defaultprops: any) => {
 		shuffleFetch(url, fetchBody)
 		.then((response) => {
 			if (response.status !== 200 && response.status !== 201) {
-				if (answer !== undefined && currentExecutionId !== undefined && currentAuthorization !== undefined) {
+				if (isUserInputAnswer) {
 					setExecutionLoading(false)
 					setExecutionRunning(true)
 					setDisableButtons(true)
@@ -604,15 +622,15 @@ const FormInput = (defaultprops: any) => {
 
 			if (responseJson.success === false) {
 				console.log("Failed sending execution request")
-				if (responseJson?.reason !== undefined && responseJson?.reason !== null) {
-					if (responseJson?.reason?.toLowerCase().includes("already clicked")) {
-						setMessage("This form has been answered. You may close this window.")
-					} else {
-						setDisableButtons(false)
-						setMessage("")
-						toast.warn(responseJson?.reason)
-					}
+				// The answer was NOT accepted: never leave the "answered" confirmation on screen
+				const failReason = typeof responseJson?.reason === "string" ? responseJson.reason : ""
+				if (failReason.toLowerCase().includes("already clicked")) {
+					setMessage("This form has been answered. You may close this window.")
+				} else {
+					setMessage("")
+					toast.warn(failReason || (isUserInputAnswer ? "Your answer was not accepted. Please try again." : "The form could not be submitted. Please try again."))
 				}
+				setButtonClicked("")
 
 				stop()
 				setExecutionData({})
@@ -624,7 +642,13 @@ const FormInput = (defaultprops: any) => {
 				console.log("Started execution", responseJson)
 
 				if (isUserInputAnswer) {
-					fetchUpdates(currentExecutionId || execution_id, currentAuthorization || authorization)
+					// Follow the workflow after the answer so the page does not sit on a stale status
+					setExecutionRequest({
+						"execution_id": currentExecutionId,
+						"authorization": currentAuthorization,
+					})
+					start()
+					fetchUpdates(currentExecutionId, currentAuthorization)
 					return
 				}
 
@@ -657,6 +681,7 @@ const FormInput = (defaultprops: any) => {
 
 			stop()
 			setMessage("")
+			setButtonClicked("")
 			setDisableButtons(false)
 			setExecutionData({})
 			setExecutionInfo("")
@@ -780,15 +805,18 @@ const FormInput = (defaultprops: any) => {
 
 						// Parse as json
 						var keepfields = []
+						var keepdefaults = {}
 						try {
 							const parsed = JSON.parse(param.value)
 
 							// Find this in the workflow.input_questions
 							for (var questionkey in workflow.input_questions) {
 								var question = JSON.parse(JSON.stringify(workflow.input_questions[questionkey]))
-								question.value = question.value.split(";")[0]
+								const questionOptions = (question.value || "").split(";")
+								question.value = questionOptions[0]
 								if (parsed.includes(question.name)) {
 									keepfields.push(question.value)
+									keepdefaults[question.value] = questionOptions.length > 1 && question.no_default !== true ? (questionOptions[1] || "") : ""
 								}
 							}
 						
@@ -801,7 +829,7 @@ const FormInput = (defaultprops: any) => {
 						if (keepfields.length > 0) {
 							newexec = {}
 							for (var key in keepfields) {
-								newexec[keepfields[key]] = ""
+								newexec[keepfields[key]] = keepdefaults[keepfields[key]] || ""
 							}
 						}
 					}
@@ -2081,6 +2109,11 @@ const FormInput = (defaultprops: any) => {
 								<Typography variant="body2" color="textSecondary" sx={{ textAlign: "center" }}>
 									{executionData?.status ? `Status: ${executionData.status}` : "Executing workflow..."}
 								</Typography>
+								{foundSourcenode !== undefined && foundSourcenode !== null && message.length > 0 ?
+									<Typography variant="body2" sx={{ textAlign: "center", color: "hsl(var(--foreground))" }}>
+										{message}
+									</Typography>
+								: null}
 							</Box>
 							:
 							(foundSourcenode !== undefined && foundSourcenode !== null) ? 
@@ -2118,7 +2151,7 @@ const FormInput = (defaultprops: any) => {
 												maxRows={6}
 												variant="outlined"
 												placeholder="Provide a reason for declining (optional)"
-												value={executionArgument || ""}
+												value={typeof executionArgument === "string" ? executionArgument : ""}
 												onChange={(e) => {
 													setExecutionArgument(e.target.value)
 												}}
@@ -2127,8 +2160,6 @@ const FormInput = (defaultprops: any) => {
 														e.preventDefault()
 														if (!disabledButtons) {
 															setDisableButtons(true)
-															setButtonClicked("ABORTED")
-															setExecutionData({ status: "ABORTED" })
 															onSubmit(null, execution_id, authorization, false)
 														}
 													}
@@ -2179,11 +2210,6 @@ const FormInput = (defaultprops: any) => {
 												}}
 												onClick={() => {
 													setDisableButtons(true)
-													setTimeout(() => {
-														setExecutionData({
-															status: "ABORTED",
-														})
-													}, 2500)
 													onSubmit(null, execution_id, authorization, false)
 												}}>
 												Confirm Decline
@@ -2215,12 +2241,6 @@ const FormInput = (defaultprops: any) => {
 												}}
 												onClick={() => {
 													setDisableButtons(true)
-													// Timeout 2500 just in case
-													setTimeout(() => {
-														setExecutionData({
-															status: "FINISHED",
-														})
-													}, 2500)
 													onSubmit(null, execution_id, authorization, true)
 												}}>
 												Continue
@@ -2229,7 +2249,7 @@ const FormInput = (defaultprops: any) => {
 												fullWidth
 												id="abort_execution"
 												variant="outlined"
-												disabled={!handleValidateForm(executionArgument) || disabledButtons}
+												disabled={disabledButtons}
 												sx={{
 													flex: 1,
 													height: 44,
@@ -2251,11 +2271,6 @@ const FormInput = (defaultprops: any) => {
 												}}
 												onClick={() => {
 													setDisableButtons(true)
-													setTimeout(() => {
-														setExecutionData({
-															status: "ABORTED",
-														})
-													}, 2500)
 													onSubmit(null, execution_id, authorization, false)
 												}}>
 												Stop

@@ -28,6 +28,7 @@ import {
 
 import { useNavigate, Link } from "@/lib/router-compat";
 import { toast } from "../toast";
+import { createStripeClient } from '../lib/stripeClient';
 import {
   ContentCopy as ContentCopyIcon,
   Draw as DrawIcon,
@@ -113,11 +114,7 @@ const LicencePopup = (props) => {
   const stripe =
     typeof window === "undefined" || window.location === undefined
       ? ""
-      : props.stripeKey === undefined
-      ? ""
-      : window.Stripe
-      ? window.Stripe(props.stripeKey)
-      : "";
+      : createStripeClient(props.stripeKey, window.Stripe ? key => window.Stripe(key) : undefined);
 
   // Handle slider change for Scale plan
   const handleScaleChange = (event, newValue) => {

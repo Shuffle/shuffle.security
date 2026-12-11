@@ -3,6 +3,7 @@ import {
   PagerIncident,
   setupPushNotificationListeners,
   getActiveCallIncident,
+  dispatchCriticalPage,
 } from '@/services/pagerNotificationService';
 import { IncomingPagerCallModal } from './IncomingPagerCallModal';
 import { toast } from '@/Shuffle-Core/toast';
@@ -57,12 +58,35 @@ export const GlobalPagerWatcher = () => {
     setActiveIncident(null);
   }, []);
 
+  const escalateToNextTier = useCallback((incident: PagerIncident) => {
+    const rawTier = String(incident.tier || '1').toLowerCase();
+    const currentTier = rawTier.includes('manager') || rawTier.includes('4')
+      ? 4
+      : rawTier.includes('3')
+        ? 3
+        : rawTier.includes('2')
+          ? 2
+          : 1;
+    const nextTier = Math.min(4, currentTier + 1);
+    if (currentTier < 4) {
+      void dispatchCriticalPage({
+        incidentId: incident.id,
+        title: incident.title,
+        severity: incident.severity,
+        source: incident.source,
+        tier: nextTier,
+      });
+    }
+    return nextTier;
+  }, []);
+
   const handleEscalate = useCallback((incident: PagerIncident) => {
+    const nextTier = escalateToNextTier(incident);
     toast({
       title: 'Alert Escalated',
-      description: `Escalated "${incident.title}" to Tier 2 on-call schedule.`,
+      description: `Escalated "${incident.title}" to Tier ${nextTier} on-call schedule.`,
     });
-  }, []);
+  }, [escalateToNextTier]);
 
   const handleHandoverAgent = useCallback((incident: PagerIncident) => {
     toast({

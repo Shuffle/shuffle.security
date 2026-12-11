@@ -493,7 +493,7 @@ export const triggerIncomingPagerCall = (incident: PagerIncident) => {
   }, timeoutMs);
 };
 
-export const dismissPagerCall = (incidentId?: string, notificationId?: string) => {
+export const dismissPagerCall = (incidentId?: string, notificationId?: string, markRead = true) => {
   const resolvedNotifId = notificationId || activeCallIncident?.notificationId;
   stopEmergencySiren();
   stopPagerVibration();
@@ -503,21 +503,22 @@ export const dismissPagerCall = (incidentId?: string, notificationId?: string) =
   }
   activeCallIncident = null;
 
-  if (resolvedNotifId && resolvedNotifId.length === 36) {
+  if (markRead && resolvedNotifId && resolvedNotifId.length === 36) {
     shuffleFetch(getApiUrl(`/api/v1/notifications/${resolvedNotifId}/markasread`)).catch(() => {});
   }
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent(CALL_DISMISSED_EVENT, {
-        detail: { incidentId, notificationId: resolvedNotifId },
+        detail: { incidentId, notificationId: resolvedNotifId, markedRead: markRead },
       }),
     );
   }
 };
 
 const handleAutoEscalate = (incident: PagerIncident) => {
-  dismissPagerCall(incident.id);
+  // Do not mark as read on timeout — let the escalation chain advance to the next tier.
+  dismissPagerCall(incident.id, incident.notificationId, false);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('shuffle:pager-call-escalated', {

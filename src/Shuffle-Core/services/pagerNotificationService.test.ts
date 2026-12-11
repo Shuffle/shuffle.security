@@ -93,7 +93,7 @@ describe('pagerNotificationService (on-call paging & auto-escalation)', () => {
   });
 
   it('dispatches critical page to /api/v1/functions/pager', async () => {
-    const fetchMock = vi.fn(async () =>
+    const fetchMock = vi.fn<typeof fetch>(async () =>
       new Response(JSON.stringify({ success: true, dispatched_to: 1 }), { status: 200 }),
     );
     vi.stubGlobal('fetch', fetchMock);
@@ -107,9 +107,11 @@ describe('pagerNotificationService (on-call paging & auto-escalation)', () => {
 
     expect(res.success).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const call = fetchMock.mock.calls[0];
+    if (!call) throw new Error('Expected the pager request to be sent');
+    const [url, init] = call;
     expect(url).toContain('/api/v1/functions/pager');
-    const body = JSON.parse(String(init.body));
+    const body = JSON.parse(String(init?.body));
     expect(body.type).toBe('critical');
     expect(body.tier).toBe(2);
     expect(body.auto_escalate_seconds).toBe(60);

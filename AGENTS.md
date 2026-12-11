@@ -61,3 +61,4 @@ See `docs/AGENTS.md` for documentation rules.
 - NEVER introduce background polling or continuous polling loops in executions (`shuffle-shared` / `shaffuru`). Executions must be stateless and never continuously use CPU waiting for results; they must handle state transitions recursively via callbacks/self-requests.
 - Lists with ListPaginationBar get page state from usePersistentListPage (spread its barProps), so remembering and loading behavior changes in one place.
 - Shared Usecases resolve destination links through their product URL helper, not the host router, so embedded Automation pages open Security-only pages in Security.
+- Shared Billing and LicencePopup initialize Stripe through the package-local key guard so unconfigured previews do not crash embedded hosts.

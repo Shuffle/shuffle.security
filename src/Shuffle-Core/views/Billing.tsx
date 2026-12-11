@@ -66,6 +66,7 @@ import {
 //import { useAlert 
 import { typecost, typecost_single, } from "./HandlePaymentNew";
 import LicencePopup from "../components/LicencePopup";
+import { createStripeClient } from '../lib/stripeClient';
 // BillingStats component is not yet available in this project — render a
 // lightweight placeholder so the rest of the Billing surface still works.
 const BillingStats = (_props: any) => null;
@@ -737,7 +738,7 @@ const Billing = memo((props) => {
 
 	}, [selectedOrganization]);
 
-	const stripe = typeof window === 'undefined' || window.location === undefined ? "" : props.stripeKey === undefined ? "" : window.Stripe ? window.Stripe(props.stripeKey) : ""
+	const stripe = typeof window === 'undefined' || window.location === undefined ? "" : createStripeClient(props.stripeKey, window.Stripe ? key => window.Stripe(key) : undefined)
 	const products = [
 		{ code: "", label: "MSSP", phone: "" },
 		{ code: "", label: "Enterprise", phone: "" },

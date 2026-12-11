@@ -454,7 +454,7 @@ const DocsPage = ({
                   }}
                 >
                   {doc.loading ? (
-                    <Box sx={{ pt: 1 }}>
+                    <Box sx={{ pt: 1, '& .MuiSkeleton-root': { bgcolor: 'hsl(var(--foreground) / 0.09)' } }}>
                       <Skeleton variant="text" width={90} height={18} sx={{ mb: 2 }} />
                       <Stack spacing={1.5}>
                         <Skeleton variant="text" width="80%" height={14} />

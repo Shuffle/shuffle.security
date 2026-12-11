@@ -665,7 +665,14 @@ export const MarkdownRenderer = ({
 
   if (loading) {
     return (
-      <Box sx={{ width: '100%', py: 1 }}>
+      <Box
+        sx={{
+          width: '100%',
+          py: 1,
+          // The docs theme leaves skeletons transparent, so give them a visible tone here.
+          '& .MuiSkeleton-root': { bgcolor: 'hsl(var(--foreground) / 0.09)' },
+        }}
+      >
         {/* Document Title */}
         {title && (
           <Typography

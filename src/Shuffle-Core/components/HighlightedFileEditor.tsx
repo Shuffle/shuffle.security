@@ -643,6 +643,32 @@ export const HighlightedFileEditor: React.FC<HighlightedFileEditorProps> = ({
 
   const editorViewRef = useRef<EditorView | null>(null);
   const hasAutoFoldedRef = useRef(false);
+
+  // Code blocks rendered from text (documentation, markdown) start as plain text and
+  // only become a full editor once they are close to the screen. A long page can hold
+  // well over a hundred blocks, and creating every editor at once freezes the page.
+  const [editorActive, setEditorActive] = useState<boolean>(isControlledMode);
+  const lazyHostRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (editorActive) return;
+    const host = lazyHostRef.current;
+    if (!host || typeof IntersectionObserver === 'undefined') {
+      setEditorActive(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          setEditorActive(true);
+        }
+      },
+      { rootMargin: '800px 0px' },
+    );
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [editorActive]);
   const jsonError = useMemo(
     () => getJsonError(currentCode, shouldValidateJson),
     [currentCode, shouldValidateJson],
@@ -1225,21 +1251,49 @@ export const HighlightedFileEditor: React.FC<HighlightedFileEditorProps> = ({
           </Box>
         )}
 
-        <CodeMirror
-          value={currentCode}
-          onChange={handleCodeChange}
-          placeholder={placeholder}
-          theme={cmTheme}
-          extensions={extensions}
-          basicSetup={{
-            lineNumbers: true,
-            foldGutter: true,
-            highlightActiveLine: true,
-            bracketMatching: true,
-          }}
-          editable={editable}
-          onCreateEditor={handleCreateEditor}
-        />
+        {editorActive ? (
+          <CodeMirror
+            value={currentCode}
+            onChange={handleCodeChange}
+            placeholder={placeholder}
+            theme={cmTheme}
+            extensions={extensions}
+            basicSetup={{
+              lineNumbers: true,
+              foldGutter: true,
+              highlightActiveLine: true,
+              bracketMatching: true,
+            }}
+            editable={editable}
+            onCreateEditor={handleCreateEditor}
+          />
+        ) : (
+          <Box
+            ref={lazyHostRef}
+            component="pre"
+            onFocus={() => setEditorActive(true)}
+            onPointerDown={() => setEditorActive(true)}
+            sx={{
+              m: 0,
+              // Matches the editor's gutter, padding and line height so the block
+              // keeps its size when the editor takes over.
+              p: '14px 14px 14px 46px',
+              minHeight: resolvedMinHeight,
+              maxHeight: resolvedMaxHeight,
+              overflow: 'auto',
+              boxSizing: 'border-box',
+              whiteSpace: 'pre-wrap',
+              overflowWrap: 'anywhere',
+              fontFamily: 'JetBrains Mono, monospace',
+              fontSize: '0.75rem',
+              lineHeight: 1.6,
+              color: 'hsl(var(--foreground))',
+              backgroundColor: 'hsl(var(--background-elevated) / 0.98)',
+            }}
+          >
+            {currentCode}
+          </Box>
+        )}
 
         {/* Collapsible Execution Response Drawer */}
         {shouldShowHeader && (

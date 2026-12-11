@@ -227,6 +227,21 @@ export const useDocContent = ({
   const [suggestions, setSuggestions] = useState<DocSuggestion[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
 
+  // Switching to another page clears the previous article in the same render, so the
+  // new address and its loading state show at once instead of the old article being
+  // drawn again under the new address. The new article then arrives as a transition.
+  const docKey = `${folder || 'docs'}:${slug}`;
+  const [renderedDocKey, setRenderedDocKey] = useState(docKey);
+  if (renderedDocKey !== docKey) {
+    setRenderedDocKey(docKey);
+    ssrSlugRef.current = null;
+    setTitle(null);
+    setContent('');
+    setMeta(null);
+    setError(null);
+    setLoading(Boolean(slug));
+  }
+
   // Synchronously compute headings from content
   const headings = useMemo(() => {
     return extractHeadings(content);
@@ -395,10 +410,7 @@ export const useDocContent = ({
       };
     }
 
-    // Uncached doc: show loading state and fetch
-    setTitle(null);
-    setContent('');
-    setMeta(null);
+    // Uncached doc: the loading state is already showing, so only fetch
     loadContent(false, false);
     return () => {
       abortControllerRef.current?.abort();

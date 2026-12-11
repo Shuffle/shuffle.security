@@ -62,3 +62,5 @@ See `docs/AGENTS.md` for documentation rules.
 - Lists with ListPaginationBar get page state from usePersistentListPage (spread its barProps), so remembering and loading behavior changes in one place.
 - Shared Usecases resolve destination links through their product URL helper, not the host router, so embedded Automation pages open Security-only pages in Security.
 - Shared Billing and LicencePopup initialize Stripe through the package-local key guard so unconfigured previews do not crash embedded hosts.
+- HighlightedFileEditor in block mode renders plain text until near the viewport, then mounts CodeMirror; long docs hold 100+ blocks and mounting them all at once freezes the page.
+- useDocContent clears the previous article during render when the slug changes, and MarkdownRenderer memoizes the rendered body, so a docs page switch shows loading immediately instead of redrawing the old article.

@@ -140,6 +140,9 @@ export const MarkdownRenderer = ({
   const location = useLocation();
   const navigate = useNavigate();
   const { hash } = location;
+  // Read at click time, so article links do not have to be rebuilt on every address change.
+  const locationRef = useRef(location);
+  locationRef.current = location;
 
   // Floating "Ask about X" popover state when user marks/highlights text in documentation
   const [selectionPopup, setSelectionPopup] = useState<{
@@ -455,7 +458,8 @@ export const MarkdownRenderer = ({
               href={href}
               onClick={(e) => {
                 e.preventDefault();
-                navigate(`${location.pathname}${location.search}${href}`);
+                const current = locationRef.current;
+                navigate(`${current.pathname}${current.search}${href}`);
                 scrollToDocAnchor(href);
               }}
               {...restProps}
@@ -562,7 +566,71 @@ export const MarkdownRenderer = ({
         );
       },
     }),
-    [navigate, location.pathname, location.search, scrollToDocAnchor, currentProduct, basePath],
+    [navigate, scrollToDocAnchor, currentProduct, basePath],
+  );
+
+  // The article body is only drawn again when its text or its links change. Other
+  // updates to this page (address, selection popover, metadata) reuse it, because
+  // parsing a long article again blocks the page for a noticeable moment.
+  const renderedSegments = useMemo(
+    () =>
+      segments.map((segment, idx) => {
+        if (segment.type === 'markdown' && segment.content) {
+          return (
+            <ShuffleMarkdown
+              key={`md-${idx}`}
+              disableBreaks
+              sx={{
+                '& p': { mb: 2 },
+                '& ul, & ol': { mb: 2.5, pl: { xs: 2.25, sm: 3 } },
+                '& li': { mb: 0.75 },
+                '& blockquote': { my: 3, '& p': { mb: 1 }, '& p:last-of-type': { mb: 0 } },
+                '& img': { maxWidth: '100%', borderRadius: '2px' },
+                '& > h2:first-of-type': {
+                  mt: idx === 0 ? 0 : { xs: '2.75rem !important', md: '5rem !important' },
+                },
+                '& h2': {
+                  mt: { xs: '2.75rem !important', md: '5rem !important' },
+                  mb: 2.5,
+                },
+              }}
+              components={linkComponent}
+            >
+              {segment.content}
+            </ShuffleMarkdown>
+          );
+        }
+
+        if (segment.type === 'component' && segment.componentName) {
+          return (
+            <ComponentErrorBoundary
+              key={`comp-${idx}-${segment.componentName}`}
+              name={`DocComponent-${segment.componentName}`}
+              fallback={null}
+            >
+              <DocDynamicComponent
+                name={segment.componentName}
+                props={segment.props || {}}
+              />
+            </ComponentErrorBoundary>
+          );
+        }
+
+        if (segment.type === 'expandable') {
+          return (
+            <DocExpandable
+              key={`exp-${idx}`}
+              title={segment.title || 'Details'}
+              content={segment.content}
+              defaultOpen={segment.defaultOpen}
+              linkComponent={linkComponent}
+            />
+          );
+        }
+
+        return null;
+      }),
+    [segments, linkComponent],
   );
 
   const actionButtons = (
@@ -1109,62 +1177,7 @@ export const MarkdownRenderer = ({
       {mobileToc}
 
       {/* 3. Actual Content */}
-      {segments.map((segment, idx) => {
-        if (segment.type === 'markdown' && segment.content) {
-          return (
-            <ShuffleMarkdown
-              key={`md-${idx}`}
-              disableBreaks
-              sx={{
-                '& p': { mb: 2 },
-                '& ul, & ol': { mb: 2.5, pl: { xs: 2.25, sm: 3 } },
-                '& li': { mb: 0.75 },
-                '& blockquote': { my: 3, '& p': { mb: 1 }, '& p:last-of-type': { mb: 0 } },
-                '& img': { maxWidth: '100%', borderRadius: '2px' },
-                '& > h2:first-of-type': {
-                  mt: idx === 0 ? 0 : { xs: '2.75rem !important', md: '5rem !important' },
-                },
-                '& h2': {
-                  mt: { xs: '2.75rem !important', md: '5rem !important' },
-                  mb: 2.5,
-                },
-              }}
-              components={linkComponent}
-            >
-              {segment.content}
-            </ShuffleMarkdown>
-          );
-        }
-
-        if (segment.type === 'component' && segment.componentName) {
-          return (
-            <ComponentErrorBoundary
-              key={`comp-${idx}-${segment.componentName}`}
-              name={`DocComponent-${segment.componentName}`}
-              fallback={null}
-            >
-              <DocDynamicComponent
-                name={segment.componentName}
-                props={segment.props || {}}
-              />
-            </ComponentErrorBoundary>
-          );
-        }
-
-        if (segment.type === 'expandable') {
-          return (
-            <DocExpandable
-              key={`exp-${idx}`}
-              title={segment.title || 'Details'}
-              content={segment.content}
-              defaultOpen={segment.defaultOpen}
-              linkComponent={linkComponent}
-            />
-          );
-        }
-
-        return null;
-      })}
+      {renderedSegments}
 
       {selectionPopup &&
         typeof document !== 'undefined' &&

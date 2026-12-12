@@ -252,16 +252,48 @@ export const OnCallScheduleManager = ({
     try {
       const response = await getDatastoreItem('assignment_schedules', DATASTORE_CATEGORIES.CONFIGURATION);
       if (response.success && response.item?.value) {
-        const data: AssignmentConfig = typeof response.item.value === 'string'
+        const raw = typeof response.item.value === 'string'
           ? JSON.parse(response.item.value)
           : response.item.value;
+        const rawObj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+        const rawList = Array.isArray(rawObj.userSchedules) ? rawObj.userSchedules : [];
+        const safeSchedules: UserSchedule[] = rawList
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((item) => ({
+            userId: String(item.userId ?? ''),
+            userName: String(item.userName ?? ''),
+            userEmail: String(item.userEmail ?? ''),
+            escalationLevel: (['tier1', 'tier2', 'tier3', 'manager'].includes(String(item.escalationLevel))
+              ? String(item.escalationLevel)
+              : 'tier1') as EscalationLevel,
+            schedules: Array.isArray(item.schedules)
+              ? item.schedules
+                  .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+                  .map((e, idx) => ({
+                    id: typeof e.id === 'string' && e.id ? e.id : `entry-${idx}`,
+                    startDate: typeof e.startDate === 'string' ? e.startDate : '',
+                    endDate: typeof e.endDate === 'string' ? e.endDate : '',
+                    startTime: typeof e.startTime === 'string' ? e.startTime : '09:00',
+                    endTime: typeof e.endTime === 'string' ? e.endTime : '17:00',
+                    timezone: typeof e.timezone === 'string' && e.timezone ? e.timezone : 'UTC',
+                    daysOfWeek: Array.isArray(e.daysOfWeek) ? e.daysOfWeek.map(Number).filter(Number.isFinite) : [],
+                  }))
+              : [],
+            enabled: Boolean(item.enabled),
+          }));
+        const data: AssignmentConfig = {
+          userSchedules: safeSchedules,
+          updatedAt: typeof rawObj.updatedAt === 'string' ? rawObj.updatedAt : '',
+          autoInitialized: Boolean(rawObj.autoInitialized),
+          defaultPolicy: rawObj.defaultPolicy as DefaultAssignmentPolicy | undefined,
+        };
 
         // Backfill the default policy on legacy configs that pre-date it so
         // the cached payload always exposes a usable Assign & Escalate plan.
         if (!data.defaultPolicy) {
           const backfilled: AssignmentConfig = {
             ...data,
-            defaultPolicy: computeDefaultPolicy(data.userSchedules || []),
+            defaultPolicy: computeDefaultPolicy(data.userSchedules),
             updatedAt: new Date().toISOString(),
           };
           setConfig(backfilled);

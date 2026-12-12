@@ -83,4 +83,18 @@ describe('analyzeSchedules (on-call & escalation health)', () => {
     expect(issues).toEqual([]);
     expect(highestSeverity(issues)).toBeNull();
   });
+
+  it('never crashes on malformed or corrupt datastore payloads', () => {
+    expect(() => analyzeSchedules(null)).not.toThrow();
+    expect(() => analyzeSchedules('not-valid-json')).not.toThrow();
+    expect(() => analyzeSchedules({ bad: true })).not.toThrow();
+    const issues = analyzeSchedules([
+      null,
+      123,
+      { enabled: true, schedules: null, escalationLevel: 'custom_team' },
+      { enabled: true, schedules: [{ startTime: 'bad', endTime: null, daysOfWeek: 'bad' }], escalationLevel: 'tier2' },
+    ]);
+    expect(Array.isArray(issues)).toBe(true);
+    expect(issues.some((i) => i.id === 'no-manager')).toBe(true);
+  });
 });

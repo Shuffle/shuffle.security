@@ -27,6 +27,8 @@ export interface ReadinessCheckPart {
 export interface ReadinessItem {
   id?: string;
   label: string;
+  /** Optional one-line explanation shown directly below the label. */
+  description?: string;
   active: boolean;
   loading?: boolean;
   busy?: boolean;
@@ -41,6 +43,7 @@ export interface ReadinessItem {
 
 export const ReadinessRow = ({
   label,
+  description,
   active,
   loading,
   busy,
@@ -94,8 +97,10 @@ export const ReadinessRow = ({
   ) : '';
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.5 }}>
-      {icon}
+    <Box sx={{ display: 'flex', alignItems: description ? 'flex-start' : 'center', gap: 1, py: 0.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', mt: description ? 0.35 : 0 }}>
+        {icon}
+      </Box>
       <Tooltip
         title={tooltipContent}
         arrow
@@ -103,19 +108,43 @@ export const ReadinessRow = ({
         disableHoverListener={!tooltipContent}
         componentsProps={{ tooltip: { sx: { maxWidth: 340 } } }}
       >
-        <Typography
-          variant="body2"
+        <Box
           onClick={onOpenUsecase}
           sx={{
             flex: 1,
-            fontSize: '0.78rem',
-            color: active ? 'hsl(var(--foreground))' : 'hsl(var(--muted-foreground))',
+            minWidth: 0,
             cursor: onOpenUsecase ? 'pointer' : 'default',
-            '&:hover': onOpenUsecase ? { color: 'hsl(var(--primary))', textDecoration: 'underline' } : undefined,
+            '&:hover .readiness-row-label': onOpenUsecase
+              ? { color: 'hsl(var(--primary))', textDecoration: 'underline' }
+              : undefined,
           }}
         >
-          {label}
-        </Typography>
+          <Typography
+            variant="body2"
+            className="readiness-row-label"
+            sx={{
+              fontSize: '0.78rem',
+              color: active ? 'hsl(var(--foreground))' : 'hsl(var(--muted-foreground))',
+            }}
+          >
+            {label}
+          </Typography>
+          {description && (
+            <Typography
+              variant="caption"
+              sx={{
+                display: 'block',
+                fontSize: '0.7rem',
+                lineHeight: 1.35,
+                color: 'hsl(var(--muted-foreground))',
+                opacity: 0.85,
+                mt: 0.15,
+              }}
+            >
+              {description}
+            </Typography>
+          )}
+        </Box>
       </Tooltip>
 
       {!loading && active && onDisable && (
@@ -162,6 +191,10 @@ export const ReadinessRow = ({
 
 export interface AutomationReadinessCardProps {
   title?: string;
+  /** Optional short explanation shown under the title. */
+  subtitle?: string;
+  /** Label shown after `{active}/{total}` in the header (defaults to `'active'`). */
+  countLabel?: string;
   items: ReadinessItem[];
   allActive?: boolean;
   activeCount?: number;
@@ -178,6 +211,8 @@ export interface AutomationReadinessCardProps {
 
 export const AutomationReadinessCard: React.FC<AutomationReadinessCardProps> = ({
   title = 'Automation Readiness',
+  subtitle,
+  countLabel = 'active',
   items,
   allActive: explicitAllActive,
   activeCount: explicitActiveCount,
@@ -236,9 +271,24 @@ export const AutomationReadinessCard: React.FC<AutomationReadinessCardProps> = (
             color: isAllActive ? 'hsl(var(--severity-low))' : 'hsl(var(--muted-foreground))',
           }}
         >
-          {active}/{total} active
+          {active}/{total} {countLabel}
         </Typography>
       </Box>
+
+      {subtitle && (
+        <Typography
+          variant="caption"
+          sx={{
+            display: 'block',
+            fontSize: '0.73rem',
+            lineHeight: 1.4,
+            color: 'hsl(var(--muted-foreground))',
+            mb: 1,
+          }}
+        >
+          {subtitle}
+        </Typography>
+      )}
 
       {items.map((item, idx) => (
         <ReadinessRow key={item.id || `${item.label}-${idx}`} {...item} />

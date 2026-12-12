@@ -85,6 +85,8 @@ import { resolveOutcomeKind } from '../lib/outcomes';
 import { useWorkflowExecutionStats } from '../hooks/useWorkflowExecutionStats';
 import { useHostMonitorCount } from '@/hooks/useHostMonitorCount';
 import { ThreatIntelReadinessBanner } from '@/components/threat-intel/ThreatIntelReadinessBanner';
+import { AutomationReadinessCard, type ReadinessItem } from '@/components/common/AutomationReadinessCard';
+import { buildUsecaseEnablementRequirements, type UsecaseRequirementActionKind } from './usecaseEnablementRequirements';
 import { useWorkflowHealth } from '@/hooks/useWorkflowHealth';
 import { diagnoseUsecase } from '@/services/workflowHealth';
 import { resolveSkillAllowedApps, isBuiltInSkillApp } from '@/lib/agentTools';
@@ -5780,6 +5782,116 @@ function UsecaseDetailContent({
                 );
               })}
             </Box>
+          </Box>
+        );
+      })()}
+
+      {(() => {
+        const { usecaseWorkflows } = getLinkedWorkflowsForUsecase(flow, workflows, notificationWorkflow);
+        const wiredApps = Array.from(getWorkflowEnabledAppNames(usecaseWorkflows));
+        const validatedSourceAppNames = (validatedAppsByCategory[flow.source] || [])
+          .map((a) => a?.name)
+          .filter(Boolean);
+
+        const sourceToIngest: Record<string, 'email' | 'edr' | 'siem' | 'cases'> = {
+          email: 'email', edr: 'edr', siem: 'siem', case_management: 'cases',
+        };
+        const requiredIngestCat = sourceToIngest[flow.source];
+        const hasSourceAppWired = !!requiredIngestCat && wiredApps.some((n) => {
+          const cat = getIngestionCategory(n);
+          return cat === requiredIngestCat || matchesCategory(n, requiredIngestCat);
+        });
+
+        let hasDestinationApp = false;
+        if (flow.id === 'case_management_communication_1') {
+          hasDestinationApp = notificationWorkflow
+            ? extractNotificationWorkflowAppNames(notificationWorkflow).size > 0
+            : false;
+        } else if (flow.id === 'case_management_cases_forward_1') {
+          const forwardWf = findForwardTicketsWorkflow(workflows);
+          const appNames = forwardWf ? extractWorkflowAppNames(forwardWf) : [];
+          hasDestinationApp = ((appNames as any)?.size ?? (appNames as any)?.length ?? 0) > 0;
+        }
+
+        const reqs = buildUsecaseEnablementRequirements({
+          flowId: flow.id,
+          flowLabel: flowDisplayLabel || flow.label,
+          source: flow.source,
+          sourceLabel: sourceCat?.label || categoryLabel(flow.source),
+          target: flow.target,
+          targetLabel: targetCat?.label || categoryLabel(flow.target),
+          automationLabel: flow.automationLabel,
+          automationArea: flow.automationArea,
+          isComingSoon,
+          isAuthenticated,
+          isEnabled: effectiveEnabled,
+          hasValidatedSource,
+          validatedSourceApps: validatedSourceAppNames,
+          isShuffleSourcedFlow,
+          isSelfContained: !!SELF_CONTAINED_ENABLE[flow.id],
+          linkedWorkflows: usecaseWorkflows,
+          wiredAppNames: wiredApps,
+          hasSourceAppWired,
+          hasDestinationApp,
+          hasNotificationWorkflow: !!notificationWorkflow?.id,
+          runtimeHealthy: !detailHealth.hasProblem,
+          runtimeProblemTitle: detailHealth.primaryProblem?.title,
+        });
+
+        const resolveAction = (kind?: UsecaseRequirementActionKind) => {
+          if (!kind) return undefined;
+          switch (kind) {
+            case 'connect-source':
+              return flow.source
+                ? () => setAddToolFor({ side: 'source', categoryId: flow.source! })
+                : undefined;
+            case 'connect-destination':
+              return () => setAddToolFor({
+                side: 'destination',
+                categoryId: flow.target || 'case_management',
+                multiDest: flow.id === 'case_management_cases_forward_1' || flow.id === 'case_management_communication_1',
+              });
+            case 'toggle-usecase':
+              return canToggle && flow.automationLabel && !effectiveEnabled
+                ? () => handleToggle()
+                : undefined;
+            case 'add-monitor':
+              return () => setActionModalOpen(true);
+            case 'open-agents':
+              return () => navigateUsecaseLink('/agents', navigate);
+            default:
+              return undefined;
+          }
+        };
+
+        const readinessItems: ReadinessItem[] = reqs.items.map((item) => {
+          const action = resolveAction(item.actionKind);
+          return {
+            id: item.id,
+            label: item.label,
+            description: item.description,
+            active: item.active,
+            busy: item.actionKind === 'toggle-usecase' ? busy : false,
+            onEnable: !item.active ? action : undefined,
+          };
+        });
+
+        const allMet = readinessItems.length > 0 && readinessItems.every((i) => i.active);
+        const canEnableFromCard = !isComingSoon && canToggle && !!flow.automationLabel && !effectiveEnabled && !allMet;
+
+        return (
+          <Box sx={{ px: 3, mb: 3 }}>
+            <AutomationReadinessCard
+              title={reqs.title}
+              subtitle={reqs.subtitle}
+              countLabel="ready"
+              items={readinessItems}
+              allActive={allMet}
+              isEnablingAll={busy}
+              onEnableAll={canEnableFromCard ? () => handleToggle() : undefined}
+              enableAllLabel={`Enable ${flowDisplayLabel || flow.label}`}
+              sx={{ mt: 0, mb: 0 }}
+            />
           </Box>
         );
       })()}

@@ -24,6 +24,7 @@ import { getDatastoreItem, setDatastoreItem, DATASTORE_CATEGORIES } from '@/Shuf
 import {
   analyzeSchedules,
   highestSeverity,
+  normalizeUserSchedules,
   type ScheduleIssue,
 } from '@/lib/scheduleHealth';
 import type {
@@ -112,9 +113,18 @@ export const ScheduleHealthBanner = ({
       );
       let data: AssignmentConfig = { userSchedules: [], updatedAt: '' };
       if (response.success && response.item?.value) {
-        data = typeof response.item.value === 'string'
+        const parsed = typeof response.item.value === 'string'
           ? JSON.parse(response.item.value)
           : response.item.value;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          data = {
+            ...parsed,
+            userSchedules: normalizeUserSchedules((parsed as Record<string, unknown>).userSchedules),
+            updatedAt: typeof (parsed as Record<string, unknown>).updatedAt === 'string'
+              ? String((parsed as Record<string, unknown>).updatedAt)
+              : '',
+          };
+        }
       }
       setConfig(data);
       setIssues(analyzeSchedules(data.userSchedules || []));

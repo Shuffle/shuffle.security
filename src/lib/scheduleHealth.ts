@@ -31,20 +31,72 @@ const TIER_LABEL: Record<EscalationLevel, string> = {
 };
 
 /** Total minutes per week covered by a single schedule entry. */
-const minutesCovered = (startTime: string, endTime: string, days: number[]): number => {
+const minutesCovered = (startTime: unknown, endTime: unknown, days: unknown): number => {
+  if (typeof startTime !== 'string' || typeof endTime !== 'string') return 0;
   const [sh, sm] = startTime.split(':').map(Number);
   const [eh, em] = endTime.split(':').map(Number);
-  const dailyMinutes = Math.max(0, (eh * 60 + em) - (sh * 60 + sm));
-  return dailyMinutes * (days?.length || 0);
+  if ([sh, sm, eh, em].some(n => !Number.isFinite(n))) return 0;
+  const startMin = sh * 60 + sm;
+  const endMin = eh * 60 + em;
+  const dailyMinutes = endMin >= startMin ? (endMin - startMin) : ((24 * 60 - startMin) + endMin);
+  const dayCount = Array.isArray(days) ? days.length : 0;
+  return dailyMinutes * dayCount;
 };
 
-const WEEK_MINUTES = 7 * 24 * 60;
+const VALID_LEVELS = new Set<string>(['tier1', 'tier2', 'tier3', 'manager']);
 
-export const analyzeSchedules = (schedules: UserSchedule[]): ScheduleIssue[] => {
+/** Safely normalizes arbitrary Datastore schedule entries without throwing. */
+export const normalizeUserSchedules = (raw: unknown): UserSchedule[] => {
+  let list: unknown = raw;
+  if (typeof list === 'string') {
+    try {
+      list = JSON.parse(list);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+
+  const result: UserSchedule[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const rawLevel = typeof rec.escalationLevel === 'string' ? rec.escalationLevel.toLowerCase().trim() : 'tier1';
+    const escalationLevel = (VALID_LEVELS.has(rawLevel) ? rawLevel : 'tier1') as EscalationLevel;
+
+    const rawEntries = Array.isArray(rec.schedules) ? rec.schedules : [];
+    const schedules = rawEntries
+      .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+      .map((e, idx) => ({
+        id: typeof e.id === 'string' && e.id ? e.id : `entry-${idx}`,
+        startDate: typeof e.startDate === 'string' ? e.startDate : '',
+        endDate: typeof e.endDate === 'string' ? e.endDate : '',
+        startTime: typeof e.startTime === 'string' ? e.startTime : '00:00',
+        endTime: typeof e.endTime === 'string' ? e.endTime : '23:59',
+        timezone: typeof e.timezone === 'string' && e.timezone ? e.timezone : 'UTC',
+        daysOfWeek: Array.isArray(e.daysOfWeek)
+          ? e.daysOfWeek.map(Number).filter(n => Number.isFinite(n))
+          : [],
+      }));
+
+    result.push({
+      userId: typeof rec.userId === 'string' ? rec.userId : String(rec.userId ?? ''),
+      userName: typeof rec.userName === 'string' ? rec.userName : String(rec.userName ?? ''),
+      userEmail: typeof rec.userEmail === 'string' ? rec.userEmail : String(rec.userEmail ?? ''),
+      escalationLevel,
+      schedules,
+      enabled: Boolean(rec.enabled),
+    });
+  }
+  return result;
+};
+
+export const analyzeSchedules = (rawSchedules: unknown): ScheduleIssue[] => {
+  const schedules = normalizeUserSchedules(rawSchedules);
   const issues: ScheduleIssue[] = [];
 
   // ── No schedules at all ────────────────────────────────────────────────────
-  if (!schedules || schedules.length === 0) {
+  if (schedules.length === 0) {
     issues.push({
       id: 'no-schedules',
       severity: 'warning',
@@ -75,6 +127,7 @@ export const analyzeSchedules = (schedules: UserSchedule[]): ScheduleIssue[] => 
   };
 
   for (const s of enabled) {
+    if (!(s.escalationLevel in usersPerTier)) continue;
     usersPerTier[s.escalationLevel] += 1;
     for (const entry of s.schedules) {
       coveragePerTier[s.escalationLevel] += minutesCovered(

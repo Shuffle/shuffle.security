@@ -72,6 +72,7 @@ export interface ExecutionNotification {
   tags?: string[];
   bucket_description?: string;
   modified_by?: string;
+  read_history?: Array<{ user_id?: string; timestamp?: number }>;
   execution_id?: string;
   workflow_id?: string;
   [key: string]: any;
@@ -401,7 +402,18 @@ const NotificationsDrawer = ({
       // Optimistically update local state so the UI feels instant.
       const patch = (n: ExecutionNotification) =>
         n.id === id
-          ? { ...n, read: disabled === undefined ? true : n.read, ...(disabled === undefined ? {} : { ignored: disabled }) }
+          ? {
+              ...n,
+              read: disabled === undefined ? true : n.read,
+              ...(disabled === undefined
+                ? {
+                    read_history: [
+                      ...(Array.isArray(n.read_history) ? n.read_history : []),
+                      { timestamp: Math.floor(Date.now() / 1000) },
+                    ],
+                  }
+                : { ignored: disabled }),
+            }
           : n;
       let snapshot: [ExecutionNotification[], ExecutionNotification[], ExecutionNotification[]] = [[], [], []];
       setItems((prev) => { snapshot[0] = prev; return prev.map(patch); });
@@ -1016,6 +1028,21 @@ const NotificationsDrawer = ({
                       if (lastSeen) stats.push(`Last seen: ${formatTime(lastSeen)}`);
                       if (timesSeen != null && Number(timesSeen) > 0) {
                         stats.push(`Times seen: ${timesSeen}`);
+                      }
+                      const latestRead =
+                        Array.isArray(n.read_history) && n.read_history.length > 0
+                          ? n.read_history[n.read_history.length - 1]
+                          : undefined;
+                      if (latestRead?.timestamp) {
+                        const reader =
+                          n.modified_by && n.modified_by !== 'pager_push' && n.modified_by !== 'device_push'
+                            ? n.modified_by
+                            : latestRead.user_id;
+                        stats.push(
+                          reader
+                            ? `Last read: ${formatTime(latestRead.timestamp)} by ${reader}`
+                            : `Last read: ${formatTime(latestRead.timestamp)}`,
+                        );
                       }
                       if (stats.length === 0) return null;
                       return (

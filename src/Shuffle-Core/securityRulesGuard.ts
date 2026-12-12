@@ -1,4 +1,4 @@
-import { datastoreListPath } from './datastorePaths';
+import { datastoreInfoPath } from './datastorePaths';
 import { toast } from 'sonner';
 import { getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 
@@ -43,7 +43,7 @@ const run = async (orgId: string, category: string, regionUrl?: string) => {
     'Org-Id': orgId,
   };
   const res = await fetch(
-    buildUrl(datastoreListPath(orgId, category, 'top=1'), regionUrl),
+    buildUrl(datastoreInfoPath(orgId, category, 'top=1'), regionUrl),
     { credentials: 'include', headers },
   );
   if (!res.ok) throw new Error(`list_cache responded with ${res.status}`);

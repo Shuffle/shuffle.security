@@ -397,9 +397,10 @@ const AuthPage = ({ mode }: AuthPageProps) => {
                 { method: 'GET', headers: { 'Content-Type': 'application/json', 'Org-Id': orgId } },
               );
 
-              if (incRes.ok) {
-                const incData = await incRes.json();
-                const items = incData?.keys || incData?.list || incData?.items || [];
+              // The incident address answers with a bare list, and 404 when empty.
+              if (incRes.ok || incRes.status === 404) {
+                const incData = incRes.ok ? await incRes.json() : [];
+                const items = Array.isArray(incData) ? incData : (incData?.keys || incData?.list || incData?.items || []);
                 if (!Array.isArray(items) || items.length === 0) {
                   destination = '/dashboard';
                 }

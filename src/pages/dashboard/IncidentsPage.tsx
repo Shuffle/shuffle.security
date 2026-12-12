@@ -1,4 +1,4 @@
-import { incidentsListPath } from '@/Shuffle-Core/datastorePaths';
+import { incidentsListPath, normalizeDatastoreList } from '@/Shuffle-Core/datastorePaths';
 import { readTenantStamp, isTenantGhost, type TenantStamp } from '@/utils/tenantAuthority';
 import { ListPaginationBar, ListLoadMoreButton } from '@/components/common/ListPagination';
 import { usePersistentListPage } from '@/components/common/usePersistentListPage';
@@ -948,10 +948,11 @@ const IncidentsPage = () => {
           },
         });
 
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        // 404 is how the incident address answers a tenant without incidents.
+        if (!response.ok && response.status !== 404) throw new Error(`HTTP ${response.status}`);
 
-        const data = await response.json();
-        const rawItems = Array.isArray(data) ? data : (data.keys || data.data || []);
+        const data = response.ok ? await response.json() : [];
+        const rawItems = normalizeDatastoreList(data, DATASTORE_CATEGORIES.INCIDENTS, org.id).keys as any[];
         const items = rawItems.filter((i: any) => !i?.category || i.category === DATASTORE_CATEGORIES.INCIDENTS || i.category === 'shuffle-security_incidents');
         setSubOrgItems(prev => {
           const next = new Map(prev);

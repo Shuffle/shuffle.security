@@ -9,7 +9,7 @@
  * carries `total_amount` regardless of `top`), so we only pay for the
  * count, not the rows.
  */
-import { datastoreListPath } from '@/Shuffle-Core/datastorePaths';
+import { datastoreInfoPath } from '@/Shuffle-Core/datastorePaths';
 import { useQuery } from '@tanstack/react-query';
 import { getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 
@@ -24,7 +24,7 @@ const getOrgId = (): string | null => {
 
 const fetchTotal = async (orgId: string, iocName: string): Promise<number> => {
   const category = `ioc_${iocName}`;
-  const url = getApiUrl(datastoreListPath(orgId, category, 'top=1'));
+  const url = getApiUrl(datastoreInfoPath(orgId, category, 'top=1'));
   try {
     const res = await fetch(url, { credentials: 'include', headers: { ...getAuthHeader() } });
     if (!res.ok) return 0;

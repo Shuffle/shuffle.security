@@ -5,7 +5,7 @@
  * auth/workflow fetching, and page-specific UI logic so it can be moved as one file.
  */
 
-import { incidentsListPath } from '../datastorePaths';
+import { datastoreInfoPath, INCIDENTS_CATEGORY } from '../datastorePaths';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSyncHostBaseUrl } from '../useSyncHostBaseUrl';
 import { useNavigate, Link, useSearchParams, useParams, useLocation } from '@/lib/router-compat';
@@ -1452,7 +1452,7 @@ export const setAiAgentIncidentAutomation = async (enabled: boolean): Promise<bo
   if (!orgId) throw new Error('No active organization found');
 
   const headers = { ...getAuthHeader(orgId) };
-  const listUrl = getApiUrl(incidentsListPath('top=1'));
+  const listUrl = getApiUrl(datastoreInfoPath(orgId, INCIDENTS_CATEGORY, 'top=1'));
   const res = await fetch(listUrl, { credentials: 'include', headers });
   if (!res.ok) throw new Error(`Failed to load incident automations (${res.status})`);
   const data = await res.json();
@@ -3227,7 +3227,7 @@ function AiIncidentHandlingPromptsBlock() {
         const orgId = info ? JSON.parse(info)?.active_org?.id : null;
         if (!orgId) { if (!cancelled) setLoading(false); return; }
         const data = await fetchCategoryAutomationsCached(
-          getApiUrl(incidentsListPath('top=1')),
+          getApiUrl(datastoreInfoPath(orgId, INCIDENTS_CATEGORY, 'top=1')),
           { credentials: 'include', headers: { ...getAuthHeader(orgId) } },
         );
         if (!data) { if (!cancelled) setLoading(false); return; }
@@ -6449,7 +6449,7 @@ function UsecasesPageInner() {
         const orgId = info ? JSON.parse(info)?.active_org?.id : null;
         if (!orgId) return;
         const data = await fetchCategoryAutomationsCached(
-          apiUrl(incidentsListPath('top=1')),
+          apiUrl(datastoreInfoPath(orgId, INCIDENTS_CATEGORY, 'top=1')),
           { credentials: 'include', headers: { ...authHeader() } },
           force,
         );

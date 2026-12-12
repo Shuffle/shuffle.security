@@ -2,13 +2,19 @@
  * Where stored data is read from. Every read in the app builds its address
  * here, so identical reads share one request and one cached answer.
  *
- *   list of a category   GET /api/v2/{category}?top=..&cursor=..
+ *   incident list        GET /api/v2/shuffle-security_incidents?top=..
  *   one stored item      GET /api/v2/{category}/{key}
+ *   list with its info   GET /api/v1/orgs/{org}/list_cache?category=..
  *
- * Neither address carries an organization ID: the signed-in session (or the
- * Org-Id header, for another tenant) decides whose data comes back. The query
- * is the same one list_cache takes. Writes are not affected and keep their
- * own addresses.
+ * The /api/v2 addresses carry no organization ID: the signed-in session (or
+ * the Org-Id header, for another tenant) decides whose data comes back. They
+ * answer with the stored values only: a bare list for a category, the bare
+ * value for one item, and 404 when there is nothing. They do not return item
+ * keys, a cursor for the next page, the total count or the category settings,
+ * so a read that needs any of those still uses list_cache
+ * (`datastoreInfoPath`). Incident keys are part of the incident itself, which
+ * is why the incident list can use the new address. Writes keep their own
+ * addresses.
  */
 export const INCIDENTS_CATEGORY = 'shuffle-security_incidents';
 export const INCIDENTS_LIST_PATH = `/api/v2/${INCIDENTS_CATEGORY}`;
@@ -29,18 +35,22 @@ export const isIncidentsListPath = (pathname: string): boolean =>
 export const incidentsListPath = (query = ''): string =>
   query ? `${INCIDENTS_LIST_PATH}?${query}` : INCIDENTS_LIST_PATH;
 
-/** Address that lists a category. `orgId` is only used by the older address. */
-export const datastoreListPath = (orgId: string, category: string, query = ''): string => {
-  if (hasCategoryPath(category)) {
-    const base = `/api/v2/${encodeURIComponent(category)}`;
-    return query ? `${base}?${query}` : base;
-  }
+/** The older list address. It also returns keys, cursor, total and category settings. */
+export const datastoreInfoPath = (orgId: string, category: string, query = ''): string => {
   const params = [category && category !== 'all' ? `category=${encodeURIComponent(category)}` : '', query]
     .filter(Boolean)
     .join('&');
   const base = `/api/v1/orgs/${orgId}/list_cache`;
   return params ? `${base}?${params}` : base;
 };
+
+/** True when the list of this category is read from /api/v2 without an organization ID. */
+export const listsFromCategoryPath = (category: string | null | undefined): boolean =>
+  category === INCIDENTS_CATEGORY;
+
+/** Address that lists a category. `orgId` is only used by the older address. */
+export const datastoreListPath = (orgId: string, category: string, query = ''): string =>
+  listsFromCategoryPath(category) ? incidentsListPath(query) : datastoreInfoPath(orgId, category, query);
 
 /** Address that reads one stored item, or null when it has to be read the older way. */
 export const datastoreItemPath = (category: string | null | undefined, key: string): string | null =>
@@ -55,4 +65,68 @@ export const categoryOfReadPath = (pathname: string): string | null => {
   let category = match[1];
   try { category = decodeURIComponent(category); } catch { /* keep as is */ }
   return hasCategoryPath(category) ? category : null;
+};
+
+interface StoredItem { key: string; value: string; category?: string; org_id?: string; [k: string]: unknown }
+export interface NormalizedList {
+  keys: StoredItem[];
+  cursor?: string;
+  total_amount?: number;
+  category_config?: unknown;
+}
+
+const isStoredItem = (el: unknown): el is StoredItem => {
+  if (!el || typeof el !== 'object') return false;
+  const o = el as Record<string, unknown>;
+  return typeof o['key'] === 'string' && 'value' in o
+    && ('org_id' in o || 'edited' in o || 'created' in o || 'success' in o || 'workflow_id' in o);
+};
+
+/** The key an incident is stored under, read from the incident itself. */
+export const incidentKeyOf = (value: unknown): string => {
+  if (!value || typeof value !== 'object') return '';
+  const v = value as Record<string, any>;
+  const key = v['finding_uid'] || v['finding_info']?.uid || v['finding_info_list']?.[0]?.uid || v['uid'] || v['id'] || '';
+  return typeof key === 'string' || typeof key === 'number' ? String(key) : '';
+};
+
+/**
+ * Turns either list answer into the same shape: items with a key and the
+ * value as text. The older address already answers that way; the incident
+ * address answers with the bare incidents, which are wrapped here.
+ */
+export const normalizeDatastoreList = (data: unknown, category: string, orgId?: string): NormalizedList => {
+  const envelope = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, any>) : null;
+  const raw: unknown[] = Array.isArray(data) ? data : (envelope?.['keys'] || envelope?.['data'] || []);
+  const list = Array.isArray(raw) ? raw : [];
+  const keys: StoredItem[] = [];
+  for (const el of list) {
+    if (isStoredItem(el)) { keys.push(el); continue; }
+    if (!el || typeof el !== 'object') continue;
+    const key = category === INCIDENTS_CATEGORY ? incidentKeyOf(el) : '';
+    if (!key) continue;
+    keys.push({ key, category, value: JSON.stringify(el), ...(orgId ? { org_id: orgId } : {}) });
+  }
+  return {
+    keys,
+    ...(envelope?.['cursor'] ? { cursor: String(envelope['cursor']) } : {}),
+    ...(typeof (envelope?.['total_amount'] ?? envelope?.['total']) === 'number' ? { total_amount: envelope?.['total_amount'] ?? envelope?.['total'] } : {}),
+    ...(envelope?.['category_config'] ? { category_config: envelope['category_config'] } : {}),
+  };
+};
+
+/**
+ * Turns the answer for one item into the older shape `{ success, key, value }`.
+ * The new address answers with the bare value, and with
+ * `{ success: false, reason }` when the item does not exist.
+ */
+export const normalizeDatastoreItem = (data: unknown, key: string, category: string, orgId?: string): any => {
+  if (isStoredItem(data)) return data;
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const o = data as Record<string, unknown>;
+    const fields = Object.keys(o);
+    if (o['success'] === false && fields.every((f) => f === 'success' || f === 'reason')) return data;
+  }
+  if (data === null || data === undefined) return { success: false };
+  return { success: true, key, category, value: JSON.stringify(data), ...(orgId ? { org_id: orgId } : {}) };
 };

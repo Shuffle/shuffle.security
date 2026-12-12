@@ -2,7 +2,7 @@
  * Dashboard Page — CTA-focused setup guide and dashboard overview.
  */
 
-import { datastoreListPath } from '@/Shuffle-Core/datastorePaths';
+import { datastoreListPath, normalizeDatastoreList } from '@/Shuffle-Core/datastorePaths';
 import { useSlaControls } from '@/hooks/useSlaControls';
 import { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import {
@@ -441,7 +441,7 @@ const DashboardPage = () => {
           });
           if (!response.ok) return [];
           const data = await response.json();
-          return Array.isArray(data) ? data : (data.keys || data.data || []);
+          return normalizeDatastoreList(data, DATASTORE_CATEGORIES.INCIDENTS, org.id).keys;
         } catch {
           return [];
         }
@@ -475,7 +475,8 @@ const DashboardPage = () => {
           });
           if (!response.ok) return [];
           const data = await response.json();
-          return Array.isArray(data) ? data : (data.keys || data.data || []);
+          if (isVulns) return Array.isArray(data) ? data : (data.keys || data.data || []);
+          return normalizeDatastoreList(data, category, viewOrgId).keys;
         } catch { return []; }
       };
       const [incs, vulns] = await Promise.all([

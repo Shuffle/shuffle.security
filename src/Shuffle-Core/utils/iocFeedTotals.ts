@@ -8,7 +8,7 @@
  * config and sums each category's `total_amount`.
  */
 
-import { datastoreListPath } from '../datastorePaths';
+import { datastoreInfoPath } from '../datastorePaths';
 import { getAuthHeader } from '../api';
 
 export const defaultIocAuthHeader = (): Record<string, string> => {
@@ -41,7 +41,7 @@ const fetchCategoryTotal = async (
 ): Promise<number> => {
   try {
     const res = await fetch(
-      `${opts.baseUrl}${datastoreListPath(orgId, category, 'top=1')}`,
+      `${opts.baseUrl}${datastoreInfoPath(orgId, category, 'top=1')}`,
       { credentials: 'include', headers: buildHeaders(opts) },
     );
     if (!res.ok) return 0;
@@ -57,7 +57,7 @@ export const discoverIocCategories = async (
 ): Promise<string[]> => {
   try {
     const res = await fetch(
-      `${opts.baseUrl}${datastoreListPath(orgId, 'default', 'top=1')}`,
+      `${opts.baseUrl}${datastoreInfoPath(orgId, 'default', 'top=1')}`,
       { credentials: 'include', headers: buildHeaders(opts) },
     );
     const data = res.ok ? await res.json() : null;

@@ -1,4 +1,4 @@
-import { datastoreListPath } from '@/Shuffle-Core/datastorePaths';
+import { datastoreInfoPath } from '@/Shuffle-Core/datastorePaths';
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
@@ -19,7 +19,7 @@ const fetchCategoryConfig = async (category: string): Promise<CategoryConfig | n
   const orgId = getOrgId();
   if (!orgId) return null;
   const res = await fetch(
-    getApiUrl(datastoreListPath(orgId, category, 'top=1')),
+    getApiUrl(datastoreInfoPath(orgId, category, 'top=1')),
     { credentials: 'include', headers: { ...getAuthHeader() } },
   );
   if (!res.ok) return null;

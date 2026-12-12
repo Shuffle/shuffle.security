@@ -1,4 +1,4 @@
-import { datastoreListPath } from '../datastorePaths';
+import { datastoreInfoPath } from '../datastorePaths';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Box,
@@ -511,7 +511,7 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
           const cursor = cursorsRef.current[pageIndex];
           if (cursor) queryParams.set('cursor', cursor);
 
-          return fetch(getApiUrl(datastoreListPath(orgId, categoryParam, queryParams.toString())), {
+          return fetch(getApiUrl(datastoreInfoPath(orgId, categoryParam, queryParams.toString())), {
             headers: { Accept: 'application/json', ...getAuthHeader(orgId) },
             credentials: 'include',
           });

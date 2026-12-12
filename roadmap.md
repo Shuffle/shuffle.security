@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Keep `/` and `/features` accessible to signed-in browser users; preserve native-app entry behavior. Six targeted tests pass; controlled signed-in browser checks keep `/`, `/features`, `/docs` and `/mobile` at their chosen addresses with no page errors. Live session unavailable in the sandbox.
+- [x] Check public-page entry points and shared sign-in handling for unwanted redirects to incidents: homepage, features, docs/articles/legal indexes and details, mobile, apps and details, usecases and details, public previews, demos, shared layouts and listeners. Only the browser homepage had an automatic incidents redirect; login entry and external pricing/blog redirects remain intentional.
+
 - [x] Mobile app links: Google Play badge points at https://play.google.com/store/apps/details?id=shuffle.security; App Store badge shows a "Coming soon" state instead of linking (iOS app not published yet).
 - [x] /mobile marketing page covers self-hosted Shuffle: hero and step 2 mention it, plus a "Works with your own Shuffle" section (your instance / your data / your rules) with install guide and self-hosted pricing links.
 - [x] Loading speed: first page load kept light; on-demand panels (drawers, dialogs, detail tools) sideload in the background once the page has loaded.

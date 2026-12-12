@@ -13,7 +13,7 @@ import {
   getActiveOrgId,
 } from '@/lib/defaultIncidentConfig';
 import { toast } from '@/lib/toast';
-import { UsecaseDrawer } from '@/Shuffle-Core';
+import { UsecaseDrawer } from '@/components/lazy/drawers';
 import { API_CONFIG } from '@/Shuffle-Core/api';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';

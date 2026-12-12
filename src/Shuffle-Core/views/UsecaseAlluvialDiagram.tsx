@@ -25,7 +25,10 @@ import {
   Power,
   PowerOff,
 } from 'lucide-react';
-import AppSearchDrawer from './AppSearchDrawer';
+import { lazyOnOpen } from '../lib/lazyOnOpen';
+
+// The app picker brings app details and authentication with it, so it is fetched apart from this surface.
+const AppSearchDrawer = lazyOnOpen(() => import('./AppSearchDrawer'));
 import { addChartSelection, restoreChartSelections, addSelectedChartApp, canRemoveChartApp, removeGuestChartApp } from './chartAppSelection';
 import { useAppDetailOptional } from '@shuffleio/shuffle-mcps';
 import { getApiUrl, getAuthHeader } from '@shuffleio/shuffle-mcps';

@@ -16,7 +16,8 @@ import {
   type AgentUIProps,
 } from '@/Shuffle-MCPs';
 import PermissionsPanel from '@/components/agent/PermissionsPanel';
-import { AppDetailDrawer, AppSearchDrawer, LocalLLMConfig } from '@/Shuffle-Core';
+import { LocalLLMConfig } from '@/Shuffle-Core';
+import { AppDetailDrawer, AppSearchDrawer } from '@/components/lazy/drawers';
 import { useTheme } from '@/context/ThemeContext';
 import {
   AGENT_DRAWER_OPEN_EVENT,

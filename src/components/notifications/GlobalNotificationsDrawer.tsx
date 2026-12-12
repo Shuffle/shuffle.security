@@ -10,18 +10,21 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { NOTIFICATIONS_OPEN_EVENT } from '@/Shuffle-Core';
 import { useTheme } from '@/context/ThemeContext';
+import { useSideload } from '@/components/lazy/sideload';
 
 type Scope = 'workflows' | 'agents' | 'personal';
 interface OpenContext { executionId?: string; workflowId?: string; scope?: Scope; notificationId?: string }
 
-// Fetched the first time notifications are opened, not with every page load.
-const NotificationsDrawer = lazy(() => import('@/components/lazy/NotificationsDrawer'));
+// Kept out of the first page load: fetched in the background once the page is idle, or at once on first open.
+const loadDrawer = () => import('@/components/lazy/NotificationsDrawer');
+const NotificationsDrawer = lazy(loadDrawer);
 
 const GlobalNotificationsDrawer = () => {
   const [everOpened, setEverOpened] = useState(false);
   const [open, setOpen] = useState(false);
   const [context, setContext] = useState<OpenContext>({});
   const { resolvedTheme } = useTheme();
+  useSideload(loadDrawer);
 
   useEffect(() => {
     const show = (detail: OpenContext) => {

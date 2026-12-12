@@ -36,8 +36,10 @@ import {
   type AgentNotification,
 } from '@/services/notifications';
 import { useAuth } from '@/context/AuthContext';
-// Fetched the first time a question is opened; it brings the markdown renderer with it.
-const AgentQuestionDialog = lazy(() => import('./AgentQuestionDialog'));
+import { useSideload } from '@/components/lazy/sideload';
+// Kept out of the first page load (it brings the markdown renderer): fetched in the background once the page is idle.
+const loadQuestionDialog = () => import('./AgentQuestionDialog');
+const AgentQuestionDialog = lazy(loadQuestionDialog);
 
 const HANDOFF_TOAST_ID = 'agent-handoff-active';
 
@@ -56,6 +58,7 @@ const AgentHandoffWatcher = () => {
   // Question that is currently open in the answer dialog (if any).
   const [questionNotification, setQuestionNotification] = useState<AgentNotification | null>(null);
   const questionDialogLoaded = useRef(false);
+  useSideload(loadQuestionDialog);
 
   // IDs we have already toasted this session. Survives route changes but
   // resets on full page reload — which is the right behaviour: if the user

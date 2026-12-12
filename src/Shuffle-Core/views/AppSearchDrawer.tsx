@@ -11,7 +11,10 @@ import {
 import { Box, Typography, IconButton, Drawer, Avatar, Tooltip, Button } from '@mui/material';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShuffleMCP } from './ShuffleMCP';
-import AppDetailDrawer from './AppDetailDrawer';
+import { lazyOnOpen } from '../lib/lazyOnOpen';
+
+// App details are fetched apart from this surface and shown on first open.
+const AppDetailDrawer = lazyOnOpen(() => import('./AppDetailDrawer'));
 import { AddAppDialog } from '../components/AddAppDialog';
 import type { AppSelectedEvent } from '../shuffle-mcp.helpers';
 import { API_CONFIG } from '../api';

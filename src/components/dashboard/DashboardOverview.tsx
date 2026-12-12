@@ -6,7 +6,8 @@
  * usecase in-place instead of redirecting to /usecases.
  */
 import { useState, type ComponentProps } from 'react';
-import { API_CONFIG, DashboardOverview as CoreDashboardOverview, UsecaseDrawer } from '@/Shuffle-Core';
+import { API_CONFIG, DashboardOverview as CoreDashboardOverview } from '@/Shuffle-Core';
+import { UsecaseDrawer } from '@/components/lazy/drawers';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 

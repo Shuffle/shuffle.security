@@ -5,7 +5,7 @@ import { ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Searc
 import { useState, useEffect, useMemo, useCallback, useRef, useSyncExternalStore, useDeferredValue } from 'react';
 import { useSearchParams, useNavigate } from '@/lib/router-compat';
 import { useEntityLabel, useShowAutomation, useEntityText } from '@/hooks/useEntityLabel';
-import { AppSearchDrawer } from '@/Shuffle-Core';
+import { AppSearchDrawer } from '@/components/lazy/drawers';
 import { useTheme } from '@/context/ThemeContext';
 import {
   Box,
@@ -51,7 +51,7 @@ import { ResolveIncidentDialog, ResolutionData, RESOLUTION_REASONS } from '@/com
 import { BulkEditIncidentsDialog, BulkEditChanges } from '@/components/incidents/BulkEditIncidentsDialog';
 import { getOCSFStatus } from '@/config/incidentConfig';
 import { severityOptions as OCSF_SEVERITY_OPTIONS } from '@/config/ocsfIncidentSchema';
-import { CategoryAutomationsDialog } from '@shuffleio/shuffle-core';
+import { CategoryAutomationsDialog } from '@/components/lazy/drawers';
 import {
   extractValidatedIngestionApps,
   ValidatedIngestionApp,

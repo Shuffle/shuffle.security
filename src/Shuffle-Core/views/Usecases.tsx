@@ -37,7 +37,10 @@ import UsecaseAlluvialDiagram, { extractNotificationWorkflowAppNames, matchesCat
 import { findForwardTicketsWorkflow } from '../ingestionDetection';
 import { getUsecaseToggleChip } from './usecaseToggleChip';
 import { useEntityPreference } from '@/hooks/useEntityLabel';
-import AppSearchDrawer from './AppSearchDrawer';
+import { lazyOnOpen } from '../lib/lazyOnOpen';
+
+// The app picker brings app details and authentication with it, so it is fetched apart from this surface.
+const AppSearchDrawer = lazyOnOpen(() => import('./AppSearchDrawer'));
 import {
   useAppDetailOptional,
   extractActionAppNames,

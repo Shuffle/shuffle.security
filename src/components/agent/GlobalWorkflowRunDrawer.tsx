@@ -11,15 +11,18 @@
 
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTheme } from '@/context/ThemeContext';
+import { useSideload } from '@/components/lazy/sideload';
 
-// Fetched the first time a run is opened, not with every page load.
-const WorkflowRunExplorerDrawer = lazy(() => import('@/components/lazy/WorkflowRunExplorerDrawer'));
+// Kept out of the first page load: fetched in the background once the page is idle, or at once on first open.
+const loadDrawer = () => import('@/components/lazy/WorkflowRunExplorerDrawer');
+const WorkflowRunExplorerDrawer = lazy(loadDrawer);
 
 const GlobalWorkflowRunDrawer = () => {
   const [everOpened, setEverOpened] = useState(false);
   const [executionId, setExecutionId] = useState<string | null>(null);
   const [authorization, setAuthorization] = useState<string | undefined>(undefined);
   const { resolvedTheme } = useTheme();
+  useSideload(loadDrawer);
 
   useEffect(() => {
     const handler = (e: Event) => {

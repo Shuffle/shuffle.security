@@ -15,7 +15,7 @@ import {
   ThreatIntelCheck,
 } from '@/hooks/useThreatIntelAutomationStatus';
 import { AutomationReadinessCard, ReadinessItem } from '@/components/common/AutomationReadinessCard';
-import { UsecaseDrawer } from '@/Shuffle-Core';
+import { UsecaseDrawer } from '@/components/lazy/drawers';
 import { API_CONFIG } from '@/Shuffle-Core/api';
 
 export interface ThreatIntelReadinessBannerProps {

@@ -15,7 +15,7 @@ import {
 } from '@/Shuffle-Core/ingestionDetection';
 import { IngestionSourceButton } from '@/components/incidents/IngestionSourceButton';
 import { WebhookIngestionButton, WebhookIngestionInfo } from '@/components/incidents/WebhookIngestionButton';
-import { AppSearchDrawer } from '@/Shuffle-Core';
+import { AppSearchDrawer } from '@/components/lazy/drawers';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkflowHealth } from '@/hooks/useWorkflowHealth';

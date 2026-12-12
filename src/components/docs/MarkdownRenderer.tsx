@@ -1,11 +1,8 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ShuffleMarkdown from '@/Shuffle-Core/components/Markdown';
-import {
-  parseMarkdownSegments,
-  DocDynamicComponent,
-  DocExpandable,
-} from './DocDynamicComponents';
+import { parseMarkdownSegments } from './docSegments';
+import { DocExpandable } from './DocExpandable';
 import { DocCurlViewer } from './DocCurlViewer';
 import { DocCodeBlock } from './DocCodeBlock';
 import {
@@ -55,6 +52,12 @@ import {
   type Contributor,
   type DocSuggestion,
 } from './useDocContent';
+
+// Live demos embedded in an article (agent UI, usecases, monitors, datastore).
+// They are fetched only when an article actually contains one.
+const DocDynamicComponent = lazy(() =>
+  import('./DocDynamicComponents').then((m) => ({ default: m.DocDynamicComponent })),
+);
 
 export type { RemoteDocMeta, Contributor, DocSuggestion };
 
@@ -608,10 +611,12 @@ export const MarkdownRenderer = ({
               name={`DocComponent-${segment.componentName}`}
               fallback={null}
             >
-              <DocDynamicComponent
-                name={segment.componentName}
-                props={segment.props || {}}
-              />
+              <Suspense fallback={null}>
+                <DocDynamicComponent
+                  name={segment.componentName}
+                  props={segment.props || {}}
+                />
+              </Suspense>
             </ComponentErrorBoundary>
           );
         }

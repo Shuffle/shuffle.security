@@ -26,7 +26,7 @@ import { VulnerabilitySidebar } from '@/components/vulnerabilities/Vulnerability
 
 import { IngestionSourcesRow } from '@/components/ingestion/IngestionSourcesRow';
 import { AddVulnerabilityDialog } from '@/components/vulnerabilities/AddVulnerabilityDialog';
-import { CategoryAutomationsDialog } from '@shuffleio/shuffle-core';
+import { CategoryAutomationsDialog } from '@/components/lazy/drawers';
 import { useDatastore } from '@/hooks/useDatastore';
 import { DATASTORE_CATEGORIES, CategoryAutomation } from '@/Shuffle-Core/datastore';
 import { ListPaginationBar, ListLoadMoreButton } from '@/components/common/ListPagination';

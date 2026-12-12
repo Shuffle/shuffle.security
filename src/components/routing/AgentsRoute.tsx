@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from '@/lib/router-compat';
 import { API_CONFIG, AgentsView } from '@/Shuffle-MCPs';
-import { AppSearchDrawer, AppDetailDrawer } from '@/Shuffle-Core';
+import { AppSearchDrawer, AppDetailDrawer } from '@/components/lazy/drawers';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import PermissionsPanel from '@/components/agent/PermissionsPanel';

@@ -62,5 +62,10 @@ See `docs/AGENTS.md` for documentation rules.
 - Lists with ListPaginationBar get page state from usePersistentListPage (spread its barProps), so remembering and loading behavior changes in one place.
 - Shared Usecases resolve destination links through their product URL helper, not the host router, so embedded Automation pages open Security-only pages in Security.
 - Shared Billing and LicencePopup initialize Stripe through the package-local key guard so unconfigured previews do not crash embedded hosts.
+- Shuffle-Core and Shuffle-MCPs entry files (index) only re-export: each theme-wrapped component is its own file under `themed/` (wrappers in `withTheme.tsx` / `withMcpTheme.ts`). Code or calls in an entry file make every importer download the whole library.
+- Drawers and dialogs that stay closed until clicked are imported from `@/components/lazy/drawers` (or wrapped with `lazyOnOpen`), not from the library entry: they stay out of the first load and are sideloaded when the page is idle. Content visible on first paint is imported normally.
+- `src/components/routing/routeShims.tsx` stays small; a wrapper that imports a whole page gets its own file, because every route importing the shims downloads all of its imports.
+- vite.config.ts keeps `mergeCommonChunks: false` (otherwise shared helpers get folded into unrelated lazy bundles) and aliases `algoliasearch` to the search-only `src/lib/algoliaSearchLite.ts`, which supports `search` and `searchSingleIndex` only.
+- CodeMirror, jsPDF, html2canvas and the Firebase SDK are loaded with dynamic imports at the point of use (`codeMirrorKit.ts`, `exportReport.ts`, `firebaseWebMessaging.ts`); never import them statically.
 - HighlightedFileEditor in block mode renders plain text until near the viewport, then mounts CodeMirror; long docs hold 100+ blocks and mounting them all at once freezes the page.
 - useDocContent clears the previous article during render when the slug changes, and MarkdownRenderer memoizes the rendered body, so a docs page switch shows loading immediately instead of redrawing the old article.

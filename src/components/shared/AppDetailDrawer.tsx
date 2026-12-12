@@ -1,14 +1,19 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useAppDetail } from '@/Shuffle-Core/AppDetailContext';
 import { useTheme } from '@/context/ThemeContext';
+import { useOptionalAuth } from '@/context/AuthContext';
+import { useSideload } from '@/components/lazy/sideload';
 
-// Fetched the first time an app is opened, not with every page load.
-const AppDetailDrawer = lazy(() => import('@/components/lazy/AppDetailDrawer'));
+// Kept out of the first page load: fetched in the background for signed-in users once the page is idle, or at once on first open.
+const loadDrawer = () => import('@/components/lazy/AppDetailDrawer');
+const AppDetailDrawer = lazy(loadDrawer);
 
 export const GlobalAppDetailDrawer = () => {
   const { currentAppName, focusAuthentication, isOpen, closeApp } = useAppDetail();
   const { resolvedTheme } = useTheme();
   const [everOpened, setEverOpened] = useState(false);
+  const auth = useOptionalAuth();
+  useSideload(loadDrawer, Boolean(auth?.isAuthenticated));
 
   useEffect(() => {
     if (isOpen) setEverOpened(true);

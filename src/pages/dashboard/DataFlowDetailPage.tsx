@@ -14,7 +14,7 @@ import { usePageMeta } from '@/hooks/usePageMeta';
 import { useUsecases } from '@/hooks/useUsecases';
 import { API_CONFIG, getApiUrl, getAuthHeader, getShuffleCoreWorkflowUrl } from '@/Shuffle-Core/api';
 import { navigateToShuffleCore } from '@/lib/authHandoff';
-import { AppSearchDrawer } from '@/Shuffle-Core';
+import { AppSearchDrawer } from '@/components/lazy/drawers';
 import { deduplicateAuthApps, type AuthAppEntry } from '@/lib/utils';
 import {
   TOOL_CATEGORIES,

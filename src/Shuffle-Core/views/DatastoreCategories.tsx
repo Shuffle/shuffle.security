@@ -56,7 +56,10 @@ import { useTheme as useAppTheme } from '@/context/ThemeContext';
 import { toast } from '@/lib/toast';
 import { useLocation, useNavigate } from '@/lib/router-compat';
 import { DATASTORE_CATEGORIES, RBACConfig, filterItemsByCategory } from '@/Shuffle-Core/datastore';
-import { CategoryAutomationsDialog } from '@/Shuffle-Core/components/CategoryAutomationsDialog';
+import { lazyOnOpen } from '@/Shuffle-Core/lib/lazyOnOpen';
+
+// The automations dialog brings the routing rules editor with it, so it is fetched apart from the datastore view.
+const CategoryAutomationsDialog = lazyOnOpen(() => import('@/Shuffle-Core/components/CategoryAutomationsDialog'));
 import { HighlightedFileEditor } from '@/Shuffle-Core/components/HighlightedFileEditor';
 import { DatastoreEntryEditDialog } from '@/Shuffle-Core/components/DatastoreEntryEditDialog';
 import { ShareAccessModal } from '@/components/common/ShareAccessModal';

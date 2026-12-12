@@ -17,19 +17,22 @@ import { getRoutingAreaTitle } from '@/utils/routingWorkflowUtils';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from '@/lib/router-compat';
+import { useSideload } from '@/components/lazy/sideload';
 import { HostMonitoringDetailSlot } from '@/components/usecases/HostMonitoringDetailSlot';
 import React, { lazy, Suspense, useState, useCallback, useEffect } from 'react';
 import { setCachedWorkflows } from '@/Shuffle-Core/views/appsFetchCache';
 
 // Tools that only appear inside one usecase's detail view or a dialog. They
-// are fetched when that view opens, so the usecase list itself stays light.
-const IncidentRoutingEditor = lazy(() =>
-  import('@/components/settings/IncidentRoutingEditor').then((m) => ({ default: m.IncidentRoutingEditor })),
-);
-const PhoneNotificationSetupWizard = lazy(() =>
-  import('@/components/usecases/PhoneNotificationSetupWizard').then((m) => ({ default: m.PhoneNotificationSetupWizard })),
-);
-const MonitorsView = lazy(() => import('@/Shuffle-Core/views/monitors/MonitorsView'));
+// stay out of the first load so the usecase list is light, and are fetched in
+// the background once the page is idle so they open without a wait.
+const loadRoutingEditor = () =>
+  import('@/components/settings/IncidentRoutingEditor').then((m) => ({ default: m.IncidentRoutingEditor }));
+const loadPhoneWizard = () =>
+  import('@/components/usecases/PhoneNotificationSetupWizard').then((m) => ({ default: m.PhoneNotificationSetupWizard }));
+const loadMonitorsView = () => import('@/Shuffle-Core/views/monitors/MonitorsView');
+const IncidentRoutingEditor = lazy(loadRoutingEditor);
+const PhoneNotificationSetupWizard = lazy(loadPhoneWizard);
+const MonitorsView = lazy(loadMonitorsView);
 
 const DetailToolFallback = () => (
   <div className="flex items-center justify-center py-10 text-sm text-muted-foreground" role="status">
@@ -61,6 +64,9 @@ const UsecasesPage = (props: UsecasesPageProps = {}) => {
   const { userInfo, isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
   const [directAddHost, setDirectAddHost] = useState(false);
+  useSideload(loadRoutingEditor, isAuthenticated);
+  useSideload(loadPhoneWizard, isAuthenticated);
+  useSideload(loadMonitorsView, isAuthenticated);
   // Category the routing-rules area is showing. The editor's dropdown and the
   // area title both read this, so switching category renames the area.
   const [routingCategory, setRoutingCategory] = useState<string>(DEFAULT_ROUTING_ENTITY_CATEGORY);

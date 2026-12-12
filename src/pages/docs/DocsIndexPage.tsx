@@ -165,7 +165,17 @@ export default function DocsIndexPage() {
         <DocsSidebar activeSlug="overview" />
       </Box>
       <Box component="main" sx={{ ml: { xs: 0, md: '260px', xl: '280px' }, mr: { xs: 0, md: 'var(--ask-ai-panel-width, 0px)' }, minWidth: 0, transition: 'margin 0.3s cubic-bezier(0.4, 0, 0.2, 1)', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}>
-        <Container maxWidth={false} sx={{ maxWidth: 1200, py: { xs: 4, md: 6 }, px: { xs: 2, sm: 3, lg: 5 } }}>
+        <Container maxWidth={false} sx={{
+          maxWidth: 1200,
+          py: { xs: 4, md: 6 },
+          px: { xs: 2, sm: 3, lg: 5 },
+          // Let the original illustration fill this page's available width without letterboxing.
+          '& [role="img"] > svg': {
+            maxHeight: 'none !important',
+            height: 'auto',
+            aspectRatio: '900 / 320',
+          },
+        }}>
           <DocsLanding
             theme={themeContext.resolvedTheme}
             docs={toVisibleDocs(docs)}

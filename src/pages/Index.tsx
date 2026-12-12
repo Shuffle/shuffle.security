@@ -27,8 +27,11 @@ const Index = () => {
     setIsClient(true);
   }, []);
 
-  // 1. If already logged in, redirect directly to Incidents
-  if (isAuthenticated) {
+  // 1. If already logged in, redirect directly to Incidents, unless the
+  // landing page was asked for on purpose (sidebar product menu).
+  const wantsLanding =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('landing');
+  if (isAuthenticated && !wantsLanding) {
     return <Navigate to="/incidents" replace />;
   }
 

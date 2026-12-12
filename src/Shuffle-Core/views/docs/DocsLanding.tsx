@@ -39,6 +39,7 @@ export interface DocsLandingProps {
   searchResults?: React.ReactNode;
   heroApps?: DocsLandingHeroApp[];
   hubLogoSrc?: string;
+  afterHero?: React.ReactNode;
   startHere?: StartHereCard[];
   isMobile?: boolean;
   footerLinks?: Array<{ label: string; href: string }>;
@@ -253,6 +254,7 @@ const DocsLanding: React.FC<DocsLandingProps> = ({
   searchResults,
   heroApps,
   hubLogoSrc,
+  afterHero,
   startHere = START_HERE,
   isMobile: isMobileProp,
   footerLinks = DEFAULT_FOOTER_LINKS,
@@ -359,6 +361,7 @@ const DocsLanding: React.FC<DocsLandingProps> = ({
         </Typography>
         {searchBar}
         {!searchResults && <HeroIllustration isMobile={isMobile} apps={heroApps} hubLogoSrc={hubLogoSrc} />}
+        {!searchResults && afterHero && <Box sx={{ mt: 3 }}>{afterHero}</Box>}
       </Box>
 
       {searchResults ? (

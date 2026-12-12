@@ -8,6 +8,7 @@ import { fetchDocsList, getInitialDocsList, getFallbackDocs, type RemoteDocEntry
 import { liteClient } from 'algoliasearch/lite';
 import { algoliaDocToItem, DocsLanding, type AlgoliaDocHit, type DocItem } from '@/Shuffle-Core';
 import { useTheme } from '@/context/ThemeContext';
+import UsecaseAlluvialDiagram from '@/Shuffle-Core/views/UsecaseAlluvialDiagram';
 
 const searchClient = liteClient('JNSS5CFDZZ', '33e4e3564f4f060e96e0531957bed552');
 
@@ -169,6 +170,18 @@ export default function DocsIndexPage() {
             theme={themeContext.resolvedTheme}
             docs={toVisibleDocs(docs)}
             linkComponent={Link}
+            afterHero={
+              <Box component="section" aria-label="Default usecase alluvial chart" sx={{ overflowX: 'auto' }}>
+                <Box sx={{ minWidth: 540 }}>
+                  <UsecaseAlluvialDiagram
+                    sourceCategory="siem"
+                    targetCategory="case_management"
+                    highlightCategory="siem"
+                    isLoggedIn={false}
+                  />
+                </Box>
+              </Box>
+            }
             searchSlot={
               <TextField fullWidth value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find documentation" slotProps={{ htmlInput: { 'aria-label': 'Find documentation' } }} type="search" size="small" sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'hsl(var(--card))' } }} />
             }

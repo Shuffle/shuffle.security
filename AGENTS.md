@@ -73,3 +73,4 @@ See `docs/AGENTS.md` for documentation rules.
 - `src/Shuffle-Core/fetchCoalesce.ts` shares identical API reads and reuses answers longer when the backend is slow; a stored-data save drops only the reads of its category. A new POST that only reads must be added to `READ_POST` or `LOOKUP_POST` there, or it wipes every shared answer.
 - Account checks use the bounded sessionRequest helper, including body parsing; startup failures offer retry without claiming logout, and pre-hydration screens must not claim a request is running.
 - Public homepage and features routes render independently of browser sign-in state; only the native app homepage redirects authenticated users, so browsing product information does not force entry into the workspace.
+- DocsLanding accepts optional host-owned content after its illustration; the Security docs comparison uses the canonical usecase chart in sample mode, leaving other embedded hosts and live workflow configuration unchanged.

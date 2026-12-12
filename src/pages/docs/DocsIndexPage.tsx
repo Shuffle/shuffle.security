@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Box, Button, Container, Drawer, IconButton, TextField, Typography } from '@mui/material';
 import { X as XIcon } from 'lucide-react';
 import { Link } from '@/lib/router-compat';
@@ -24,23 +24,26 @@ const DOCS_CHART_OVERVIEW: NonNullable<UsecaseAlluvialDiagramProps['overview']> 
   ],
 };
 
+// Documentation chart width on roomy screens: 100px wider than the chart's built-in default.
+const DOCS_CHART_WIDTH = 640;
+
 const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecoration: 'none', fontSize: 15, overflowWrap: 'anywhere', '&:hover': { color: 'primary.main', textDecoration: 'underline' } };
 
 export default function DocsIndexPage() {
   const themeContext = useTheme();
   const { isAuthenticated } = useAuth();
-  // The chart is drawn at the width of its slot on this page, which matches the search field above it, and fits phones.
-  const chartSlotRef = useRef<HTMLDivElement | null>(null);
+  // The chart is centered in the content column at a fixed comfortable width, shrinking to fit phones.
+  // The slot is tracked through state so measuring starts whenever it mounts, including after a late load.
+  const [chartSlot, setChartSlot] = useState<HTMLDivElement | null>(null);
   const [chartWidth, setChartWidth] = useState<number | undefined>(undefined);
   useEffect(() => {
-    const slot = chartSlotRef.current;
-    if (!slot || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setChartWidth(Math.max(280, Math.floor(slot.clientWidth) - 32));
+    if (!chartSlot || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setChartWidth(Math.max(280, Math.min(DOCS_CHART_WIDTH, Math.floor(chartSlot.clientWidth) - 32)));
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(slot);
+    observer.observe(chartSlot);
     return () => observer.disconnect();
-  }, []);
+  }, [chartSlot]);
   const [docs, setDocs] = useState<RemoteDocEntry[]>(() => getFallbackDocs());
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<DocItem[]>([]);
@@ -201,10 +204,10 @@ export default function DocsIndexPage() {
             linkComponent={Link}
             hideIllustration
             afterHero={
-              <Box ref={chartSlotRef} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', maxWidth: 720, minWidth: 0 }}>
-                <Box>
+              <Box ref={setChartSlot} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, display: 'flex', justifyContent: 'center' }}>
+                <Box sx={{ width: '100%', maxWidth: DOCS_CHART_WIDTH + 32 }}>
                   <UsecaseAlluvialDiagram
-                    {...(chartWidth ? { chartWidth } : {})}
+                    chartWidth={chartWidth ?? DOCS_CHART_WIDTH}
                     sourceCategory="siem"
                     targetCategory="case_management"
                     highlightCategory="siem"

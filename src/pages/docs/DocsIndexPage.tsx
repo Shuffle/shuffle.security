@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Box, Button, Container, Drawer, IconButton, TextField, Typography } from '@mui/material';
 import { X as XIcon } from 'lucide-react';
-import { Link, useNavigate } from '@/lib/router-compat';
+import { Link } from '@/lib/router-compat';
 import { LandingNavbar } from '@/components/landing/LandingNavbar';
 import { DocsSidebar, toVisibleDocs } from '@/components/docs/DocsSidebar';
 import { fetchDocsList, getInitialDocsList, getFallbackDocs, type RemoteDocEntry } from '@/components/docs/remoteDocs';
@@ -10,6 +10,8 @@ import { algoliaDocToItem, DocsLanding, type AlgoliaDocHit, type DocItem } from 
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import UsecaseAlluvialDiagram, { type UsecaseAlluvialDiagramProps } from '@/Shuffle-Core/views/UsecaseAlluvialDiagram';
+import { UsecaseDrawer } from '@/components/lazy/drawers';
+import { API_CONFIG } from '@/Shuffle-Core/api';
 
 const searchClient = liteClient('JNSS5CFDZZ', '33e4e3564f4f060e96e0531957bed552');
 
@@ -30,9 +32,13 @@ const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecorati
 
 export default function DocsIndexPage() {
   const themeContext = useTheme();
-  const { isAuthenticated } = useAuth();
-  const navigate = useNavigate();
-  const chartOverview = useMemo(() => ({ sources: DOCS_CHART_SOURCES, outcomes: DOCS_CHART_OUTCOMES, onNavigate: (href: string) => navigate(href) }), [navigate]);
+  const { isAuthenticated, userInfo, isLoading } = useAuth();
+  const [activeUsecaseId, setActiveUsecaseId] = useState<string | null>(null);
+  const chartOverview = useMemo(() => ({
+    sources: DOCS_CHART_SOURCES,
+    outcomes: DOCS_CHART_OUTCOMES,
+    onNavigate: (href: string) => setActiveUsecaseId(href.slice('/usecases/'.length)),
+  }), []);
   // Its top padding and negative bottom margin make the visible space above and below the chart equal (80px),
   // because the chart keeps unused room under its last row.
   // The chart is centered in the content column at a fixed comfortable width, shrinking to fit phones.
@@ -243,6 +249,16 @@ export default function DocsIndexPage() {
           />
         </Container>
       </Box>
+      <UsecaseDrawer
+        open={activeUsecaseId !== null}
+        onClose={() => setActiveUsecaseId(null)}
+        flowId={activeUsecaseId}
+        globalUrl={API_CONFIG.baseUrl}
+        userdata={userInfo}
+        isLoaded={!isLoading}
+        isLoggedIn={isAuthenticated}
+        theme={themeContext.resolvedTheme}
+      />
     </Box>
   );
 }

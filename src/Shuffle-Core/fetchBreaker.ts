@@ -1,3 +1,4 @@
+import { categoryOfReadPath } from './datastorePaths';
 import { createCoalescedFetch } from './fetchCoalesce';
 /**
  * Rewrites any backend API request pointing to *.shuffler.io to *.shuffle.security
@@ -115,7 +116,11 @@ const keyFor = (input: RequestInfo | URL, init?: RequestInit): string | null => 
     if (allowedOrigins.size && !allowedOrigins.has(u.origin)) return null;
     // Only guard /api/* requests — never throttle static assets.
     if (!u.pathname.startsWith('/api/')) return null;
-    return `${method} ${u.origin}${u.pathname}`;
+    // Every stored item has its own address; count them as one endpoint per
+    // category, so a failing backend still trips the breaker.
+    const itemCategory = /\/api\/v2\/[^/]+\/[^/]+\/?$/.test(u.pathname) ? categoryOfReadPath(u.pathname) : null;
+    const path = itemCategory && method === 'GET' ? `/api/v2/${itemCategory}/*` : u.pathname;
+    return `${method} ${u.origin}${path}`;
   } catch {
     return null;
   }

@@ -1,3 +1,4 @@
+import { datastoreListPath } from '../datastorePaths';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Box,
@@ -506,12 +507,11 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
       try {
         const fetchKeys = async (categoryParam: string) => {
           const queryParams = new URLSearchParams();
-          if (categoryParam) queryParams.set('category', categoryParam);
           queryParams.set('top', String(amount));
           const cursor = cursorsRef.current[pageIndex];
           if (cursor) queryParams.set('cursor', cursor);
 
-          return fetch(getApiUrl(`/api/v1/orgs/${orgId}/list_cache?${queryParams.toString()}`), {
+          return fetch(getApiUrl(datastoreListPath(orgId, categoryParam, queryParams.toString())), {
             headers: { Accept: 'application/json', ...getAuthHeader(orgId) },
             credentials: 'include',
           });

@@ -8,7 +8,7 @@
  * returns a cleanup function that restores the original fetch.
  */
 
-import { isIncidentsListPath } from '@/Shuffle-Core/datastorePaths';
+import { categoryOfReadPath } from '@/Shuffle-Core/datastorePaths';
 import { DEFAULT_SLA_CONFIG } from '@/hooks/useSlaConfig';
 
 export const SAMPLE_ORG_ID = 'sample-org';
@@ -280,9 +280,10 @@ type Responder = (url: URL, init?: RequestInit) => unknown | undefined;
 
 const RESPONDERS: Responder[] = [
   (u) => {
-    if (isIncidentsListPath(u.pathname)) return buildSampleIncidentList();
-    if (!/\/api\/v1\/orgs\/[^/]+\/list_cache$/.test(u.pathname)) return undefined;
-    const category = u.searchParams.get('category') || '';
+    // Lists only: /api/v2/{category}, not /api/v2/{category}/{key}.
+    const named = /\/api\/v2\/[^/]+\/?$/.test(u.pathname) ? categoryOfReadPath(u.pathname) : null;
+    if (!named && !/\/api\/v1\/orgs\/[^/]+\/list_cache$/.test(u.pathname)) return undefined;
+    const category = named || u.searchParams.get('category') || '';
     if (category === 'shuffle-security_dashboards') return buildSampleCustomDashboards();
     if (category === 'shuffle-security_vulns') return buildSampleVulns();
     return buildSampleIncidentList();

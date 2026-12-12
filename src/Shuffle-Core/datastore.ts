@@ -5,7 +5,7 @@
  * Uses the correct Shuffle cache API endpoints.
  */
 
-import { INCIDENTS_CATEGORY, datastoreListPath } from './datastorePaths';
+import { datastoreItemPath, datastoreListPath, hasCategoryPath } from './datastorePaths';
 import { acquireDatastoreSlot } from './requestScheduler';
 import { API_CONFIG, getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { ensureSecurityRulesForWrite } from './securityRulesGuard';
@@ -629,12 +629,17 @@ export const getDatastoreItem = async (
   options?: { priority?: boolean; regionUrl?: string }
 ): Promise<DatastoreResponse & { item?: DatastoreItem }> => {
   const extractedOrgId = !overrideOrgId ? extractOrgIdFromDatastoreKey(key) : null;
-  const orgId = overrideOrgId || extractedOrgId || (await waitForOrgId());
-  if (!orgId) {
+  const rawKey = normalizeDatastoreKey(key);
+  const isVulnsCategory = category === 'shuffle-security_vulns' || category === 'shuffle-security_vulnerabilities' || category === 'vulns';
+  // One stored item is read with GET /api/v2/{category}/{key}. That address
+  // needs no organization ID, so it never waits for one. Only an item without
+  // a category is still read through get_cache.
+  const itemPath = isVulnsCategory ? `/api/v2/vulns/${encodeURIComponent(rawKey)}` : datastoreItemPath(category, rawKey);
+  const orgId: string = overrideOrgId || extractedOrgId || (itemPath ? getOrgId() : await waitForOrgId()) || '';
+  if (!orgId && !itemPath) {
     return { success: false, error: 'No organization ID found' };
   }
 
-  const rawKey = normalizeDatastoreKey(key);
   const payload: Record<string, string> = {
     key: rawKey,
     org_id: orgId,
@@ -644,10 +649,8 @@ export const getDatastoreItem = async (
     payload.category = category;
   }
 
-  const isVulnsCategory = category === 'shuffle-security_vulns' || category === 'shuffle-security_vulnerabilities' || category === 'vulns';
-  const requestUrl = isVulnsCategory
-    ? datastoreUrl(`/api/v2/vulns/${encodeURIComponent(rawKey)}`, options?.regionUrl)
-    : datastoreUrl(`/api/v1/orgs/${orgId}/get_cache`, options?.regionUrl);
+  const readsWithGet = itemPath !== null;
+  const requestUrl = datastoreUrl(itemPath ?? `/api/v1/orgs/${orgId}/get_cache`, options?.regionUrl);
   const baseDiagnostics: DatastoreDiagnostics = {
     operation: 'get',
     category,
@@ -678,10 +681,10 @@ export const getDatastoreItem = async (
     const release = await acquireDatastoreSlot(options?.priority === true);
     try {
       response = await fetch(requestUrl, {
-        method: isVulnsCategory ? 'GET' : 'POST',
+        method: readsWithGet ? 'GET' : 'POST',
         credentials: 'include',
         headers,
-        body: isVulnsCategory ? undefined : JSON.stringify(payload),
+        body: readsWithGet ? undefined : JSON.stringify(payload),
       });
       rawBody = await response.text();
       if (response.ok || response.status === 404 || !isTransientDatastoreStatus(response.status) || attempt === maxAttempts - 1) {
@@ -1039,12 +1042,12 @@ export const getDatastoreByCategory = async (
   limit?: number,
   overrideOrgId?: string
 ): Promise<DatastoreResponse> => {
-  // The incident list needs no organization ID in its address, so it never
-  // waits for one: the session decides whose incidents come back.
+  // A category list needs no organization ID in its address, so it never
+  // waits for one: the session decides whose data comes back.
   const orgId: string = overrideOrgId
-    || (category === INCIDENTS_CATEGORY ? getOrgId() : await waitForOrgId())
+    || (hasCategoryPath(category) ? getOrgId() : await waitForOrgId())
     || '';
-  if (!orgId && category !== INCIDENTS_CATEGORY) {
+  if (!orgId && !hasCategoryPath(category)) {
     return {
       success: false,
       error: 'No organization ID found',

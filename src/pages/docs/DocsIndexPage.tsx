@@ -18,13 +18,13 @@ const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecorati
 export default function DocsIndexPage() {
   const themeContext = useTheme();
   const { isAuthenticated } = useAuth();
-  // The chart is drawn at the width of its slot on this page, so it fills wide screens and fits phones.
+  // The chart is drawn at the width of its slot on this page, which matches the search field above it, and fits phones.
   const chartSlotRef = useRef<HTMLDivElement | null>(null);
   const [chartWidth, setChartWidth] = useState<number | undefined>(undefined);
   useEffect(() => {
     const slot = chartSlotRef.current;
     if (!slot || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setChartWidth(Math.max(280, Math.floor(slot.clientWidth) - 64));
+    const measure = () => setChartWidth(Math.max(280, Math.floor(slot.clientWidth) - 32));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(slot);
@@ -190,7 +190,7 @@ export default function DocsIndexPage() {
             linkComponent={Link}
             hideIllustration
             afterHero={
-              <Box ref={chartSlotRef} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, bgcolor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 2, py: { xs: 2, md: 4 } }}>
+              <Box ref={chartSlotRef} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', maxWidth: 720, minWidth: 0 }}>
                 <Box>
                   <UsecaseAlluvialDiagram
                     {...(chartWidth ? { chartWidth } : {})}

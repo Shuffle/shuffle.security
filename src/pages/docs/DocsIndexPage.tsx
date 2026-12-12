@@ -33,6 +33,8 @@ export default function DocsIndexPage() {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const chartOverview = useMemo(() => ({ sources: DOCS_CHART_SOURCES, outcomes: DOCS_CHART_OUTCOMES, onNavigate: (href: string) => navigate(href) }), [navigate]);
+  // Its top padding and negative bottom margin make the visible space above and below the chart equal (80px),
+  // because the chart keeps unused room under its last row.
   // The chart is centered in the content column at a fixed comfortable width, shrinking to fit phones.
   // The slot is tracked through state so measuring starts whenever it mounts, including after a late load.
   const [chartSlot, setChartSlot] = useState<HTMLDivElement | null>(null);
@@ -205,7 +207,7 @@ export default function DocsIndexPage() {
             linkComponent={Link}
             hideIllustration
             afterHero={
-              <Box ref={setChartSlot} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, display: 'flex', justifyContent: 'center' }}>
+              <Box ref={setChartSlot} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, display: 'flex', justifyContent: 'center', pt: '23px', mb: '-53px' }}>
                 <Box sx={{ width: '100%', maxWidth: DOCS_CHART_WIDTH + 32 }}>
                   <UsecaseAlluvialDiagram
                     chartWidth={chartWidth ?? DOCS_CHART_WIDTH}

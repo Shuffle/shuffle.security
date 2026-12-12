@@ -182,8 +182,7 @@ export type {
 } from "./components/NotificationsDrawer";
 
 // Docs landing page (content area only; the host supplies navbar/sidebar/links).
-import DocsLandingRaw from "./views/docs/DocsLanding";
-export const DocsLanding = withTheme(DocsLandingRaw, "DocsLanding");
+export { DocsLanding } from "./themed/DocsLanding";
 export type {
   DocsLandingProps,
   DocsLandingHeroApp,

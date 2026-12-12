@@ -20,7 +20,7 @@ const DOCS_CHART_OVERVIEW: NonNullable<UsecaseAlluvialDiagramProps['overview']> 
     { label: 'Handle Phishing', kinds: ['email'] },
     { label: 'Isolate host', kinds: ['incident'] },
     { label: 'Patch vulnerability', kinds: ['vulnerability'] },
-    { label: 'Trigger re-scan', kinds: ['vulnerability'] },
+    { label: 'Trigger scan', kinds: ['vulnerability', 'incident'] },
   ],
 };
 

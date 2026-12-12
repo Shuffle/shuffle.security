@@ -188,7 +188,7 @@ const withStoredAuth = (input: RequestInfo | URL, init?: RequestInit): RequestIn
       headers.set('Authorization', `Bearer ${token}`);
     }
 
-    if (!headers.has('Org-Id')) {
+    if (!headers.has('Org-Id') && url.pathname !== '/api/v1/getinfo' && !/^\/api\/v1\/orgs\/[^/]+\/change$/.test(url.pathname)) {
       try {
         const raw = window.localStorage.getItem('shuffle_user_info');
         if (raw) {

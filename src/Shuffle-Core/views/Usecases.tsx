@@ -5894,7 +5894,7 @@ function UsecaseDetailContent({
               isEnablingAll={busy}
               onEnableAll={canEnableFromCard ? () => handleToggle() : undefined}
               enableAllLabel={`Enable ${flowDisplayLabel || flow.label}`}
-              sx={{ mt: 0, mb: 0 }}
+              sx={{ mt: 0, mb: 0, border: 'none' }}
             />
           </Box>
         );

@@ -1,3 +1,4 @@
+import { incidentsListPath } from '@/Shuffle-Core/datastorePaths';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWorkflows } from './useWorkflows';
@@ -63,11 +64,7 @@ type FetchedCategoryConfig = CategoryConfig | typeof CATEGORY_CONFIG_MISSING | n
 const fetchIncidentsCategoryConfig = async (orgIdArg?: string): Promise<FetchedCategoryConfig> => {
   const orgId = orgIdArg || getOrgId();
   if (!orgId) return null;
-  const url = getApiUrl(
-    `/api/v1/orgs/${orgId}/list_cache?category=${encodeURIComponent(
-      DATASTORE_CATEGORIES.INCIDENTS,
-    )}&top=1`,
-  );
+  const url = getApiUrl(incidentsListPath('top=1'));
   const headers: Record<string, string> = { ...getAuthHeader() };
   if (orgIdArg) headers['Org-Id'] = orgIdArg;
   const res = await fetch(url, {

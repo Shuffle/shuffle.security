@@ -7,6 +7,7 @@
  * API on demand during generation and rendered as a paginated table, scoped
  * to the chosen time range where the data carries a timestamp.
  */
+import { datastoreListPath } from '../../datastorePaths';
 import type { jsPDF } from 'jspdf';
 import { getApiUrl, getAuthHeader } from '../../api';
 
@@ -176,7 +177,7 @@ export const buildSectionTable = async (id: ReportSectionId, ctx: ReportContext)
       };
     }
     case 'incidents': {
-      const items = await fetchDatastoreList(`/api/v1/orgs/${encodeURIComponent(ctx.orgId || org.id || '')}/list_cache?category=${encodeURIComponent(ctx.incidentsCategory)}&top=50`, 40);
+      const items = await fetchDatastoreList(datastoreListPath(encodeURIComponent(ctx.orgId || org.id || ''), ctx.incidentsCategory, 'top=50'), 40);
       const seen = new Set<string>();
       const rows: { ms: number; row: string[] }[] = [];
       for (const item of items) {

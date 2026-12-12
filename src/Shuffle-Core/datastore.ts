@@ -5,6 +5,7 @@
  * Uses the correct Shuffle cache API endpoints.
  */
 
+import { INCIDENTS_CATEGORY, datastoreListPath } from './datastorePaths';
 import { acquireDatastoreSlot } from './requestScheduler';
 import { API_CONFIG, getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { ensureSecurityRulesForWrite } from './securityRulesGuard';
@@ -977,7 +978,7 @@ const tryExtractItemsFromBody = (rawBody: string): { items: DatastoreItem[]; cat
  * everything the backend gave us.
  */
 const scopeItemsToOrg = <T,>(items: T[], orgId: string): T[] => {
-  if (!Array.isArray(items)) return items;
+  if (!Array.isArray(items) || !orgId) return items;
   const mismatched = items.filter((item) => {
     const owner = (item as any)?.org_id || (item as any)?.orgId;
     return typeof owner === 'string' && owner && owner !== orgId;
@@ -1038,8 +1039,12 @@ export const getDatastoreByCategory = async (
   limit?: number,
   overrideOrgId?: string
 ): Promise<DatastoreResponse> => {
-  const orgId = overrideOrgId || (await waitForOrgId());
-  if (!orgId) {
+  // The incident list needs no organization ID in its address, so it never
+  // waits for one: the session decides whose incidents come back.
+  const orgId: string = overrideOrgId
+    || (category === INCIDENTS_CATEGORY ? getOrgId() : await waitForOrgId())
+    || '';
+  if (!orgId && category !== INCIDENTS_CATEGORY) {
     return {
       success: false,
       error: 'No organization ID found',
@@ -1061,7 +1066,7 @@ export const getDatastoreByCategory = async (
   const isVulnsCategory = category === 'shuffle-security_vulns' || category === 'shuffle-security_vulnerabilities' || category === 'vulns';
   let url = isVulnsCategory
     ? `/api/v2/vulns?skip_fields=false&top=${effectiveLimit}`
-    : `/api/v1/orgs/${orgId}/list_cache?category=${encodeURIComponent(category)}&top=${effectiveLimit}`;
+    : datastoreListPath(orgId, category, `top=${effectiveLimit}`);
   if (cursor) {
     url += `&cursor=${encodeURIComponent(cursor)}`;
   }

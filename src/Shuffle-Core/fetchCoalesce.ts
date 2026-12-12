@@ -4,10 +4,15 @@
  * signed-in user, workflows or the incident list on their own; without this
  * every one of them downloads the same answer again.
  *
- * Requests still in flight are shared, and a finished answer is reused for
- * one second, which covers parts of a page that ask one after another during
- * the same load. A write (anything that is not a read) drops all of it, so a
- * read after a save always goes to the server.
+ * Requests still in flight are shared, and a finished answer is reused for a
+ * short while, which covers parts of a page that ask one after another during
+ * the same load. The reuse time follows the backend: a fast answer is reused
+ * for one second, a slow one for up to ten, so a backend that is behind is
+ * asked less often instead of more.
+ *
+ * A write drops the answers it can change, so a read after a save always goes
+ * to the server: saving stored data drops the reads of that category, any
+ * other write drops everything.
  */
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -21,15 +26,48 @@ interface Shared {
   cancellable: boolean;
 }
 
-/** A request older than this is not joined; it may be hanging. */
-const MAX_JOIN_AGE_MS = 15_000;
+/**
+ * A request older than this is not joined; it may be hanging. Large lists on a
+ * slow backend take half a minute, and asking again only slows them further.
+ */
+const MAX_JOIN_AGE_MS = 60_000;
 
 const abortError = (signal: AbortSignal): unknown =>
   (signal as AbortSignal & { reason?: unknown }).reason ??
   new DOMException('The operation was aborted.', 'AbortError');
 
-/** A finished answer is handed to identical requests for this long. */
-const REUSE_MS = 1_000;
+/** A finished answer is handed to identical requests for at least this long. */
+const MIN_REUSE_MS = 1_000;
+/** ...and never longer than this, however slow the backend is. */
+const MAX_REUSE_MS = 10_000;
+
+/** Twice the time the answer took, within the limits above. */
+export const reuseWindowMs = (tookMs: number): number =>
+  Math.min(MAX_REUSE_MS, Math.max(MIN_REUSE_MS, Math.round(tookMs * 2)));
+
+// A POST that only looks things up. It is not shared (its answer depends on
+// data other requests change), and it does not drop any stored answers either.
+const LOOKUP_POST = /\/api\/v2\/correlations(?:\?|$)/;
+
+// Saves to stored data. The body names the category that changed.
+const DATASTORE_WRITE = /\/(?:set_cache|delete_cache)(?:\?|$)|\/api\/v2\/datastore(?:[/?]|$)/;
+const CATEGORY_IN_BODY = /"category"\s*:\s*"([^"\\]+)"/g;
+
+/** Categories a stored-data save touches, or null when that cannot be told. */
+const writtenCategories = (url: string, init?: RequestInit): string[] | null => {
+  if (!DATASTORE_WRITE.test(url)) return null;
+  const found = new Set<string>();
+  const fromPath = /\/datastore\/category\/([^/?]+)/.exec(url);
+  if (fromPath?.[1]) {
+    try { found.add(decodeURIComponent(fromPath[1])); } catch { found.add(fromPath[1]); }
+  }
+  if (typeof init?.body === 'string') {
+    for (const match of init.body.matchAll(CATEGORY_IN_BODY)) {
+      if (match[1]) found.add(match[1]);
+    }
+  }
+  return found.size > 0 ? Array.from(found) : null;
+};
 
 // Reads the backend takes as POST: one stored item, or a search. They change nothing.
 const READ_POST = /\/(?:get_cache|search)(?:\?|$)/;
@@ -69,10 +107,22 @@ const shareKey = (input: RequestInfo | URL, init?: RequestInit): string | null =
 
 export const createCoalescedFetch = (original: FetchLike): FetchLike => {
   const inFlight = new Map<string, Shared>();
-  const recent = new Map<string, { response: Response; at: number }>();
-  // Bumped by every write, so an answer that was requested before a write is
-  // never kept for reuse after it.
-  let inFlightGeneration = 0;
+  const recent = new Map<string, { response: Response; at: number; reuseMs: number }>();
+
+  // Forget what a write may have changed. A read still in flight is dropped
+  // from the map too, so its answer reaches the callers already waiting but is
+  // never kept for reuse after the write.
+  const forget = (categories: string[] | null) => {
+    if (!categories) {
+      inFlight.clear();
+      recent.clear();
+      return;
+    }
+    const needles = categories.flatMap((c) => [c, encodeURIComponent(c)]);
+    const touched = (key: string) => needles.some((n) => key.includes(n));
+    for (const key of Array.from(inFlight.keys())) if (touched(key)) inFlight.delete(key);
+    for (const key of Array.from(recent.keys())) if (touched(key)) recent.delete(key);
+  };
 
   return (input, init) => {
     const key = shareKey(input, init);
@@ -80,10 +130,9 @@ export const createCoalescedFetch = (original: FetchLike): FetchLike => {
       // A write may change what a read returns, so reads that start after it
       // must not join a read that began before it.
       const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
-      if (method !== 'GET' && !READ_POST.test(urlOf(input))) {
-        inFlight.clear();
-        recent.clear();
-        inFlightGeneration += 1;
+      const url = urlOf(input);
+      if (method !== 'GET' && !READ_POST.test(url) && !LOOKUP_POST.test(url)) {
+        forget(writtenCategories(url, init));
       }
       return original(input, init);
     }
@@ -95,7 +144,7 @@ export const createCoalescedFetch = (original: FetchLike): FetchLike => {
     // answer that just arrived instead of downloading it again.
     const done = recent.get(key);
     if (done) {
-      if (Date.now() - done.at < REUSE_MS) return Promise.resolve(done.response.clone());
+      if (Date.now() - done.at < done.reuseMs) return Promise.resolve(done.response.clone());
       recent.delete(key);
     }
 
@@ -104,7 +153,6 @@ export const createCoalescedFetch = (original: FetchLike): FetchLike => {
 
     if (!shared) {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const generation = inFlightGeneration;
       const { signal: _ignored, ...rest } = init || {};
       const created: Shared = {
         controller,
@@ -113,13 +161,17 @@ export const createCoalescedFetch = (original: FetchLike): FetchLike => {
         cancellable: true,
         promise: original(input, controller ? { ...rest, signal: controller.signal } : rest),
       };
-      const release = () => {
-        if (inFlight.get(key) === created) inFlight.delete(key);
+      // False once a write dropped this request, or a newer one replaced it.
+      const release = (): boolean => {
+        if (inFlight.get(key) !== created) return false;
+        inFlight.delete(key);
+        return true;
       };
       created.promise.then((response) => {
-        release();
-        if (response.ok && inFlightGeneration === generation) {
-          recent.set(key, { response, at: Date.now() });
+        const current = release();
+        if (response.ok && current) {
+          const now = Date.now();
+          recent.set(key, { response, at: now, reuseMs: reuseWindowMs(now - created.startedAt) });
           if (recent.size > 200) recent.delete(recent.keys().next().value as string);
         }
       }, release);

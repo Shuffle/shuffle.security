@@ -1,3 +1,4 @@
+import { incidentsListPath } from '../datastorePaths';
 import { useMemo, useState, useCallback, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWorkflows } from './useWorkflows';
@@ -150,9 +151,7 @@ const fetchIncidentsCategoryConfig = async (): Promise<CategoryConfig | null> =>
   const orgId = getActiveOrgId();
   if (!orgId) return readCachedCategoryConfig(orgId);
 
-  const url = getApiUrl(
-    `/api/v1/orgs/${orgId}/list_cache?category=${encodeURIComponent(DATASTORE_CATEGORIES.INCIDENTS)}&top=1`,
-  );
+  const url = getApiUrl(incidentsListPath('top=1'));
   const res = await fetch(url, {
     credentials: 'include',
     headers: { ...getAuthHeader() },

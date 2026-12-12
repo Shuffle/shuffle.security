@@ -1,3 +1,4 @@
+import { incidentsListPath } from '@/Shuffle-Core/datastorePaths';
 import { readTenantStamp, isTenantGhost, type TenantStamp } from '@/utils/tenantAuthority';
 import { ListPaginationBar, ListLoadMoreButton } from '@/components/common/ListPagination';
 import { usePersistentListPage } from '@/components/common/usePersistentListPage';
@@ -876,7 +877,7 @@ const IncidentsPage = () => {
     if (!isSupport || !error) return [];
 
     const fallbackRequestUrl = currentOrgId
-      ? getApiUrl(`/api/v1/orgs/${currentOrgId}/list_cache?category=${encodeURIComponent(DATASTORE_CATEGORIES.INCIDENTS)}&top=50`)
+      ? getApiUrl(incidentsListPath('top=50'))
       : 'Unknown';
 
     return [
@@ -935,8 +936,8 @@ const IncidentsPage = () => {
         const useRegionUrl = mappedRegionUrl && !isDevEnvironment();
         const baseUrl = useRegionUrl ? mappedRegionUrl!.replace(/\/+$/, '') : '';
         const url = baseUrl
-          ? `${baseUrl}/api/v1/orgs/${org.id}/list_cache?category=${encodeURIComponent(DATASTORE_CATEGORIES.INCIDENTS)}&top=50`
-          : getApiUrl(`/api/v1/orgs/${org.id}/list_cache?category=${encodeURIComponent(DATASTORE_CATEGORIES.INCIDENTS)}&top=50`);
+          ? `${baseUrl}${incidentsListPath('top=50')}`
+          : getApiUrl(incidentsListPath('top=50'));
         const response = await fetch(url, {
           method: 'GET',
           credentials: 'include',

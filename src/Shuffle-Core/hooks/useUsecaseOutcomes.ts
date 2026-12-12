@@ -12,6 +12,7 @@
  * diagram share one round trip per render.
  */
 
+import { datastoreListPath } from '../datastorePaths';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getApiUrl, getAuthHeader } from '@shuffleio/shuffle-mcps';
@@ -66,9 +67,7 @@ const fetchListCache = async (orgId: string, category: string, top: number) => {
   const isVulns = category === VULNS_CATEGORY || category === 'shuffle-security_vulns' || category === 'shuffle-security_vulnerabilities' || category === 'vulns';
   const url = isVulns
     ? getApiUrl(`/api/v2/vulns?skip_fields=false&top=${top}`)
-    : getApiUrl(
-        `/api/v1/orgs/${orgId}/list_cache?category=${encodeURIComponent(category)}&top=${top}`,
-      );
+    : getApiUrl(datastoreListPath(orgId, category, `top=${top}`));
   try {
     const res = await fetch(url, { credentials: 'include', headers: { ...getAuthHeader() } });
     if (!res.ok) return { items: [] as any[], total: 0 };

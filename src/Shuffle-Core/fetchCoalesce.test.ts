@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createCoalescedFetch } from './fetchCoalesce';
+import { createCoalescedFetch, reuseWindowMs } from './fetchCoalesce';
 
 const deferred = () => {
   let resolve!: (r: Response) => void;
@@ -101,5 +101,59 @@ describe('createCoalescedFetch', () => {
     d.resolve(new Response('ok'));
     expect(await (await kept).text()).toBe('ok');
     expect(original).toHaveBeenCalledTimes(1);
+  });
+  it('reuses a slow answer for longer, up to ten seconds', () => {
+    expect(reuseWindowMs(200)).toBe(1000);
+    expect(reuseWindowMs(3000)).toBe(6000);
+    expect(reuseWindowMs(32000)).toBe(10000);
+  });
+
+  it('saving stored data only drops the reads of that category', async () => {
+    const original = vi.fn(async () => new Response('ok'));
+    const f = createCoalescedFetch(original);
+    const users = 'https://api.test/api/v1/getusers';
+    const incidents = 'https://api.test/api/v2/shuffle-security_incidents?top=50';
+    await f(users);
+    await f(incidents);
+    await f('https://api.test/api/v2/datastore', {
+      method: 'POST',
+      body: JSON.stringify([{ key: 'a', category: 'shuffle-security_incidents', value: '{"category":"x"}' }]),
+    });
+    await f(users);
+    expect(original).toHaveBeenCalledTimes(3);
+    await f(incidents);
+    expect(original).toHaveBeenCalledTimes(4);
+  });
+
+  it('a save that names no category drops everything', async () => {
+    const original = vi.fn(async () => new Response('ok'));
+    const f = createCoalescedFetch(original);
+    await f('https://api.test/api/v1/getusers');
+    await f('https://api.test/api/v1/workflows/generate', { method: 'POST', body: '{}' });
+    await f('https://api.test/api/v1/getusers');
+    expect(original).toHaveBeenCalledTimes(3);
+  });
+
+  it('an answer requested before a save of its category is not reused after it', async () => {
+    const d = deferred();
+    const original = vi.fn((_i: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'POST' ? Promise.resolve(new Response('{}')) : d.promise);
+    const f = createCoalescedFetch(original);
+    const incidents = 'https://api.test/api/v2/shuffle-security_incidents?top=50';
+    const first = f(incidents);
+    await f('https://api.test/api/v2/datastore', { method: 'POST', body: '[{"key":"a","category":"shuffle-security_incidents"}]' });
+    d.resolve(new Response('old'));
+    await first;
+    void f(incidents);
+    expect(original).toHaveBeenCalledTimes(3);
+  });
+
+  it('a correlation lookup does not drop stored answers', async () => {
+    const original = vi.fn(async () => new Response('ok'));
+    const f = createCoalescedFetch(original);
+    await f('https://api.test/api/v1/getusers');
+    await f('https://api.test/api/v2/correlations', { method: 'POST', body: '{"type":"value","key":"t"}' });
+    await f('https://api.test/api/v1/getusers');
+    expect(original).toHaveBeenCalledTimes(2);
   });
 });

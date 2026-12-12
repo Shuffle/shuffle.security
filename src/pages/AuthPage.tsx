@@ -1,3 +1,4 @@
+import { incidentsListPath } from '@/Shuffle-Core/datastorePaths';
 import { Eye as VisibilityIcon, EyeOff as VisibilityOffIcon, ArrowLeft as ArrowLeftIcon } from 'lucide-react';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useLocation, Link } from '@/lib/router-compat';
@@ -392,8 +393,8 @@ const AuthPage = ({ mode }: AuthPageProps) => {
             const orgId = verifiedUserInfo?.active_org?.id;
             if (orgId) {
               const incRes = await shuffleFetch(
-                getApiUrl(`/api/v1/orgs/${orgId}/list_cache?category=shuffle-security_incidents&top=1`),
-                { method: 'GET', headers: { 'Content-Type': 'application/json' } },
+                getApiUrl(incidentsListPath('top=1')),
+                { method: 'GET', headers: { 'Content-Type': 'application/json', 'Org-Id': orgId } },
               );
 
               if (incRes.ok) {

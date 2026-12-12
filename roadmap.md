@@ -7,3 +7,4 @@
 - [x] /mobile marketing page covers self-hosted Shuffle: hero and step 2 mention it, plus a "Works with your own Shuffle" section (your instance / your data / your rules) with install guide and self-hosted pricing links.
 - [x] Loading speed: first page load kept light; on-demand panels (drawers, dialogs, detail tools) sideload in the background once the page has loaded.
 - [ ] Loading speed follow-ups: Agents, Admin, Vulnerabilities and Incident detail pages are still the heaviest; the demo tour data still loads on every page; landing navbar animation library loads for signed-in users too.
+- [x] /docs: remove the old illustration, show only the real alluvial chart with tenant data, wider on this page only, add buttons hidden; other placements unchanged.

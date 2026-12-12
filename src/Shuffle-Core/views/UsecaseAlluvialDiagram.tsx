@@ -135,6 +135,16 @@ export interface UsecaseAlluvialDiagramProps extends ShuffleCoreHostProps {
   onAddTool?: (side: 'left' | 'right') => boolean;
   /** Optional pre-fetched workflows list to avoid redundant API round-trips */
   workflows?: any[];
+  /**
+   * If true, the '+' add-tool controls under both columns are not rendered,
+   * for display-only placements. Defaults to false, so existing hosts keep them.
+   */
+  hideAddControls?: boolean;
+  /**
+   * Optional chart width in pixels, for hosts that give the chart more room
+   * than the default. Ignored for the two-stage (no source) layout.
+   */
+  chartWidth?: number;
 }
 
 // ── Pattern matchers ───────────────────────────────────────────────────────────
@@ -1066,6 +1076,8 @@ export default function UsecaseAlluvialDiagram({
   onBubbleClick,
   onAddTool,
   workflows: initialWorkflows,
+  hideAddControls = false,
+  chartWidth,
 }: UsecaseAlluvialDiagramProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   // isLoggedIn comes from props (host injects); defaults to false.
@@ -2025,7 +2037,7 @@ export default function UsecaseAlluvialDiagram({
   const colWidth = 80;
   const svgPadding = 20;
   const rowGap = 16;
-  const addButtonSpace = 48; // space for the + button below apps
+  const addButtonSpace = hideAddControls ? 0 : 48; // space for the + button below apps
   const showMoreSpace = (hasMoreLeft || hasMoreRight) ? 36 : 0;
 
   const maxNodes = shouldOmitSource
@@ -2033,7 +2045,7 @@ export default function UsecaseAlluvialDiagram({
     : Math.max(visibleSourceApps.length, visibleTargetApps.length, 1);
   const colHeight = maxNodes * (nodeSize + rowGap) - rowGap;
   const svgHeight = colHeight + svgPadding * 2 + 40 + addButtonSpace + showMoreSpace;
-  const svgWidth = shouldOmitSource ? 420 : (colWidth * 3 + 300);
+  const svgWidth = shouldOmitSource ? 420 : (chartWidth && chartWidth > 0 ? Math.max(280, Math.round(chartWidth)) : (colWidth * 3 + 300));
 
   const leftX = svgPadding + nodeSize / 2;
   const shuffleX = shouldOmitSource ? (svgPadding + 44) : (svgWidth / 2);
@@ -2497,7 +2509,7 @@ export default function UsecaseAlluvialDiagram({
           )}
 
           {/* Show source tools button */}
-          {!shouldOmitSource && !lockSource && (
+          {!hideAddControls && !shouldOmitSource && !lockSource && (
             <Box
               sx={{
                 position: 'absolute',
@@ -2601,6 +2613,7 @@ export default function UsecaseAlluvialDiagram({
           )}
 
           {/* Add destination tool button */}
+          {!hideAddControls && (
           <Box
             sx={{
               position: 'absolute',
@@ -2629,6 +2642,7 @@ export default function UsecaseAlluvialDiagram({
               </IconButton>
             </Tooltip>
           </Box>
+          )}
         </Box>
       </Box>
 

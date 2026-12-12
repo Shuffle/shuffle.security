@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Box, Button, Container, Drawer, IconButton, TextField, Typography } from '@mui/material';
 import { X as XIcon } from 'lucide-react';
 import { Link } from '@/lib/router-compat';
@@ -8,6 +8,7 @@ import { fetchDocsList, getInitialDocsList, getFallbackDocs, type RemoteDocEntry
 import { liteClient } from 'algoliasearch/lite';
 import { algoliaDocToItem, DocsLanding, type AlgoliaDocHit, type DocItem } from '@/Shuffle-Core';
 import { useTheme } from '@/context/ThemeContext';
+import { useAuth } from '@/context/AuthContext';
 import UsecaseAlluvialDiagram from '@/Shuffle-Core/views/UsecaseAlluvialDiagram';
 
 const searchClient = liteClient('JNSS5CFDZZ', '33e4e3564f4f060e96e0531957bed552');
@@ -16,6 +17,19 @@ const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecorati
 
 export default function DocsIndexPage() {
   const themeContext = useTheme();
+  const { isAuthenticated } = useAuth();
+  // The chart is drawn at the width of its slot on this page, so it fills wide screens and fits phones.
+  const chartSlotRef = useRef<HTMLDivElement | null>(null);
+  const [chartWidth, setChartWidth] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    const slot = chartSlotRef.current;
+    if (!slot || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setChartWidth(Math.max(280, Math.floor(slot.clientWidth) - 64));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(slot);
+    return () => observer.disconnect();
+  }, []);
   const [docs, setDocs] = useState<RemoteDocEntry[]>(() => getFallbackDocs());
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<DocItem[]>([]);
@@ -169,25 +183,22 @@ export default function DocsIndexPage() {
           maxWidth: 1200,
           py: { xs: 4, md: 6 },
           px: { xs: 2, sm: 3, lg: 5 },
-          // Let the original illustration fill this page's available width without letterboxing.
-          '& [role="img"] > svg': {
-            maxHeight: 'none !important',
-            height: 'auto',
-            aspectRatio: '900 / 320',
-          },
         }}>
           <DocsLanding
             theme={themeContext.resolvedTheme}
             docs={toVisibleDocs(docs)}
             linkComponent={Link}
+            hideIllustration
             afterHero={
-              <Box component="section" aria-label="Default usecase alluvial chart" sx={{ overflowX: 'auto' }}>
-                <Box sx={{ minWidth: 540 }}>
+              <Box ref={chartSlotRef} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, bgcolor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 2, py: { xs: 2, md: 4 } }}>
+                <Box>
                   <UsecaseAlluvialDiagram
+                    {...(chartWidth ? { chartWidth } : {})}
                     sourceCategory="siem"
                     targetCategory="case_management"
                     highlightCategory="siem"
-                    isLoggedIn={false}
+                    isLoggedIn={isAuthenticated}
+                    hideAddControls
                   />
                 </Box>
               </Box>

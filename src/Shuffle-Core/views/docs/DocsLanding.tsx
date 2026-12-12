@@ -40,6 +40,8 @@ export interface DocsLandingProps {
   heroApps?: DocsLandingHeroApp[];
   hubLogoSrc?: string;
   afterHero?: React.ReactNode;
+  /** If true, the built-in illustration is not rendered (hosts that supply their own in `afterHero`). Defaults to false. */
+  hideIllustration?: boolean;
   startHere?: StartHereCard[];
   isMobile?: boolean;
   footerLinks?: Array<{ label: string; href: string }>;
@@ -255,6 +257,7 @@ const DocsLanding: React.FC<DocsLandingProps> = ({
   heroApps,
   hubLogoSrc,
   afterHero,
+  hideIllustration = false,
   startHere = START_HERE,
   isMobile: isMobileProp,
   footerLinks = DEFAULT_FOOTER_LINKS,
@@ -360,7 +363,7 @@ const DocsLanding: React.FC<DocsLandingProps> = ({
           Setup, integrations, workflows, and automation.
         </Typography>
         {searchBar}
-        {!searchResults && <HeroIllustration isMobile={isMobile} apps={heroApps} hubLogoSrc={hubLogoSrc} />}
+        {!searchResults && !hideIllustration && <HeroIllustration isMobile={isMobile} apps={heroApps} hubLogoSrc={hubLogoSrc} />}
         {!searchResults && afterHero && <Box sx={{ mt: 3 }}>{afterHero}</Box>}
       </Box>
 

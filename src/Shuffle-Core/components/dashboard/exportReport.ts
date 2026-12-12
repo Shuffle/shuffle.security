@@ -7,7 +7,7 @@
  * API on demand during generation and rendered as a paginated table, scoped
  * to the chosen time range where the data carries a timestamp.
  */
-import { datastoreListPath, isIncidentsListPath, normalizeDatastoreList, INCIDENTS_CATEGORY } from '../../datastorePaths';
+import { datastoreListPath, isCategoryListPath, normalizeDatastoreList, categoryOfReadPath } from '../../datastorePaths';
 import type { jsPDF } from 'jspdf';
 import { getApiUrl, getAuthHeader } from '../../api';
 
@@ -123,12 +123,12 @@ const fetchDatastoreList = async (basePath: string, maxPages = 20): Promise<any[
     try {
       data = await fetchJson(cursor ? `${basePath}${sep}cursor=${encodeURIComponent(cursor)}` : basePath);
     } catch (error) {
-      // The incident address answers 404 when there is nothing stored.
-      if (isIncidentsListPath(basePath.split('?')[0] || '') && String(error).includes('(404)')) break;
+      // A /api/v2 list answers 404 when there is nothing stored.
+      if (isCategoryListPath(basePath) && String(error).includes('(404)')) break;
       throw error;
     }
-    const list = isIncidentsListPath(basePath.split('?')[0] || '')
-      ? normalizeDatastoreList(data, INCIDENTS_CATEGORY).keys
+    const list = isCategoryListPath(basePath)
+      ? normalizeDatastoreList(data, categoryOfReadPath(basePath.split('?')[0] || '') || '').keys
       : (Array.isArray(data) ? data : (data?.keys || data?.data || []));
     out.push(...list);
     const next = !Array.isArray(data) ? data?.cursor : '';

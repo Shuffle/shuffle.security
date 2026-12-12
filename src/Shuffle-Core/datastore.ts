@@ -1044,8 +1044,8 @@ export const getDatastoreByCategory = async (
   limit?: number,
   overrideOrgId?: string
 ): Promise<DatastoreResponse> => {
-  // The incident list needs no organization ID in its address, so it never
-  // waits for one: the session decides whose incidents come back.
+  // A list under /api/v2 needs no organization ID in its address, so it never
+  // waits for one: the session decides whose items come back.
   const orgId: string = overrideOrgId
     || (listsFromCategoryPath(category) ? getOrgId() : await waitForOrgId())
     || '';
@@ -1069,25 +1069,25 @@ export const getDatastoreByCategory = async (
   // handles the rest.
   const effectiveLimit = getDatastorePageSize(category, limit);
   const isVulnsCategory = category === 'shuffle-security_vulns' || category === 'shuffle-security_vulnerabilities' || category === 'vulns';
+  const fromCategoryPath = !isVulnsCategory && listsFromCategoryPath(category);
   let url = isVulnsCategory
     ? `/api/v2/vulns?skip_fields=false&top=${effectiveLimit}`
     // A one-item request is only made for the category settings and total,
-    // which the incident address does not return.
+    // which the /api/v2 list does not promise.
     : (effectiveLimit === 1 && orgId
       ? datastoreInfoPath(orgId, category, 'top=1')
       : datastoreListPath(orgId, category, `top=${effectiveLimit}`));
-  // The incident address returns the incidents only. The first page also asks
-  // the older address for one item, to get the category settings and total
-  // that callers of this function expect. Other parts of the page ask for the
-  // same thing, so this shares their request.
-  const wantsInfo = listsFromCategoryPath(category) && !cursor && !!orgId && effectiveLimit !== 1;
-  const infoPromise: Promise<{ category_config?: CategoryConfig; total_amount?: number } | null> = wantsInfo
-    ? fetch(getApiUrl(datastoreInfoPath(orgId, category, 'top=1')), {
-        method: 'GET',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader(orgId) },
-      }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-    : Promise.resolve(null);
+  // When the first page of a /api/v2 list comes back without the category
+  // settings or total, they are read from list_cache with one item. Other
+  // parts of the page ask for the same thing, so this usually shares their
+  // request, and it is skipped entirely once the list includes them.
+  const wantsInfo = fromCategoryPath && !cursor && !!orgId && effectiveLimit !== 1;
+  const loadInfo = (): Promise<{ category_config?: CategoryConfig; total_amount?: number } | null> =>
+    fetch(getApiUrl(datastoreInfoPath(orgId, category, 'top=1')), {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader(orgId) },
+    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (cursor) {
     url += `&cursor=${encodeURIComponent(cursor)}`;
   }
@@ -1145,8 +1145,8 @@ export const getDatastoreByCategory = async (
   const contentType = response.headers.get('content-type');
   const rawBody = await response.text();
 
-  // The incident address answers 404 when nothing is stored: an empty list.
-  if (response.status === 404 && listsFromCategoryPath(category)) {
+  // A /api/v2 list answers 404 when nothing is stored: an empty list.
+  if (response.status === 404 && fromCategoryPath) {
     return {
       success: true,
       data: [],
@@ -1245,15 +1245,15 @@ export const getDatastoreByCategory = async (
 
   try {
     const parsed = rawBody ? JSON.parse(rawBody) : {};
-    // The incident address answers with the bare incidents; give them the
-    // same shape (key + value as text) every other list has.
-    const data: any = listsFromCategoryPath(category) && Array.isArray(parsed)
+    // Give a /api/v2 list the same shape (key + value as text) every other
+    // list has: items in `data`, or bare incidents from an older backend.
+    const data: any = fromCategoryPath && parsed && typeof parsed === 'object'
       ? normalizeDatastoreList(parsed, category, orgId)
       : parsed;
-    if (listsFromCategoryPath(category) && Array.isArray(parsed)) {
-      const info = await infoPromise;
-      if (info?.category_config) data.category_config = info.category_config;
-      if (typeof info?.total_amount === 'number') data.total_amount = info.total_amount;
+    if (fromCategoryPath && wantsInfo && (!data.category_config || typeof data.total_amount !== 'number')) {
+      const info = await loadInfo();
+      if (!data.category_config && info?.category_config) data.category_config = info.category_config;
+      if (typeof data.total_amount !== 'number' && typeof info?.total_amount === 'number') data.total_amount = info.total_amount;
     }
     const responseShape: DatastoreDiagnostics['responseShape'] = Array.isArray(data)
       ? 'array'

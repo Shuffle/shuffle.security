@@ -1,13 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { categoryOfReadPath, datastoreItemPath, datastoreListPath, normalizeDatastoreItem, normalizeDatastoreList } from './datastorePaths';
+import { categoryOfReadPath, datastoreInfoPath, datastoreItemPath, datastoreListPath, isCategoryListPath, normalizeDatastoreItem, normalizeDatastoreList } from './datastorePaths';
 
 describe('stored data read addresses', () => {
   it('lists incidents at /api/v2/shuffle-security_incidents with the same query', () => {
     expect(datastoreListPath('org-1', 'shuffle-security_incidents', 'top=100')).toBe('/api/v2/shuffle-security_incidents?top=100');
   });
 
-  it('lists other categories at the address that also returns keys and totals', () => {
-    expect(datastoreListPath('org-1', 'ioc_ip', 'top=1&cursor=abc')).toBe('/api/v1/orgs/org-1/list_cache?category=ioc_ip&top=1&cursor=abc');
+  it('lists every other category at /api/v2/{category} with the same query', () => {
+    expect(datastoreListPath('org-1', 'ioc_ip', 'top=100&cursor=abc')).toBe('/api/v2/ioc_ip?top=100&cursor=abc');
+    expect(isCategoryListPath('https://x/api/v2/ioc_ip?top=100')).toBe(true);
+    expect(isCategoryListPath('/api/v2/ioc_ip/some-key')).toBe(false);
+  });
+
+  it('keeps list_cache for the category settings and total check', () => {
+    expect(datastoreInfoPath('org-1', 'ioc_ip', 'top=1')).toBe('/api/v1/orgs/org-1/list_cache?category=ioc_ip&top=1');
+  });
+
+  it('reads a /api/v2 list with its items in data and the next page in cursor', () => {
+    const item = { key: 'k1', value: '{"a":1}', category: 'ioc_ip', org_id: 'org-1', created: 1 };
+    const list = normalizeDatastoreList({ success: true, data: [item], cursor: 'next' }, 'ioc_ip');
+    expect(list.keys).toEqual([item]);
+    expect(list.cursor).toBe('next');
   });
 
   it('reads one item at /api/v2/{category}/{key}', () => {

@@ -2,19 +2,19 @@
  * Where stored data is read from. Every read in the app builds its address
  * here, so identical reads share one request and one cached answer.
  *
- *   incident list        GET /api/v2/shuffle-security_incidents?top=..
+ *   list of a category   GET /api/v2/{category}?top=..&cursor=..
  *   one stored item      GET /api/v2/{category}/{key}
  *   list with its info   GET /api/v1/orgs/{org}/list_cache?category=..
  *
  * The /api/v2 addresses carry no organization ID: the signed-in session (or
- * the Org-Id header, for another tenant) decides whose data comes back. They
- * answer with the stored values only: a bare list for a category, the bare
- * value for one item, and 404 when there is nothing. They do not return item
- * keys, a cursor for the next page, the total count or the category settings,
- * so a read that needs any of those still uses list_cache
- * (`datastoreInfoPath`). Incident keys are part of the incident itself, which
- * is why the incident list can use the new address. Writes keep their own
- * addresses.
+ * the Org-Id header, for another tenant) decides whose data comes back, and
+ * they answer 404 when there is nothing. A list answers like list_cache did,
+ * with the items in `data` and the next page in `cursor` (older backends
+ * answer the incident list with a bare array, which is still accepted). One
+ * item answers with its bare value. The total count and the category
+ * settings are not promised by the new list, so a read that needs only those
+ * (the `top=1` checks) uses list_cache (`datastoreInfoPath`). Writes keep
+ * their own addresses.
  */
 export const INCIDENTS_CATEGORY = 'shuffle-security_incidents';
 export const INCIDENTS_LIST_PATH = `/api/v2/${INCIDENTS_CATEGORY}`;
@@ -45,12 +45,25 @@ export const datastoreInfoPath = (orgId: string, category: string, query = ''): 
 };
 
 /** True when the list of this category is read from /api/v2 without an organization ID. */
-export const listsFromCategoryPath = (category: string | null | undefined): boolean =>
-  category === INCIDENTS_CATEGORY;
+export const listsFromCategoryPath = (category: string | null | undefined): category is string =>
+  hasCategoryPath(category);
 
 /** Address that lists a category. `orgId` is only used by the older address. */
-export const datastoreListPath = (orgId: string, category: string, query = ''): string =>
-  listsFromCategoryPath(category) ? incidentsListPath(query) : datastoreInfoPath(orgId, category, query);
+export const datastoreListPath = (orgId: string, category: string, query = ''): string => {
+  if (!listsFromCategoryPath(category)) return datastoreInfoPath(orgId, category, query);
+  const base = category === INCIDENTS_CATEGORY ? INCIDENTS_LIST_PATH : `/api/v2/${encodeURIComponent(category)}`;
+  return query ? `${base}?${query}` : base;
+};
+
+/** True for a URL or path that lists a category under /api/v2 (not one item). */
+export const isCategoryListPath = (url: string): boolean => {
+  const pathname = (url.split('?')[0] || '').replace(/\/+$/, '');
+  const match = /\/api\/v2\/([^/?]+)$/.exec(pathname);
+  if (!match?.[1]) return false;
+  let category = match[1];
+  try { category = decodeURIComponent(category); } catch { /* keep as is */ }
+  return hasCategoryPath(category);
+};
 
 /** Address that reads one stored item, or null when it has to be read the older way. */
 export const datastoreItemPath = (category: string | null | undefined, key: string): string | null =>
@@ -92,8 +105,9 @@ export const incidentKeyOf = (value: unknown): string => {
 
 /**
  * Turns either list answer into the same shape: items with a key and the
- * value as text. The older address already answers that way; the incident
- * address answers with the bare incidents, which are wrapped here.
+ * value as text. Both addresses answer that way (`keys` on list_cache,
+ * `data` on /api/v2); an older incident address answers with the bare
+ * incidents, which are wrapped here.
  */
 export const normalizeDatastoreList = (data: unknown, category: string, orgId?: string): NormalizedList => {
   const envelope = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, any>) : null;

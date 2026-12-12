@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { fetchAllPublicApps } from "@/lib/appCatalog.server";
 import { appSlug } from "@/lib/appSlug";
+import { canonicalDocSlug } from '@/lib/docsCanonical';
 
 const BASE_URL = "https://shuffle.security";
 
@@ -26,7 +27,7 @@ export const Route = createFileRoute("/sitemap.xml")({
         try {
           const [apps, docs] = await Promise.all([fetchAllPublicApps(), fetchDocNames()]);
           const paths = new Set<string>(STATIC_PATHS);
-          for (const name of docs) paths.add(`/docs/${encodeURIComponent(name)}`);
+          for (const name of docs) paths.add(`/docs/${encodeURIComponent(canonicalDocSlug(name))}`);
           for (const app of apps) {
             if (typeof app.name === "string" && app.name.trim()) {
               paths.add(`/apps/${encodeURIComponent(appSlug(app.name))}`);

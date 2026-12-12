@@ -1,5 +1,6 @@
 # Roadmap
 
+- [x] Consolidate getting-started documentation URLs with a permanent alias redirect preserving queries and section links; add the /usecases canonical without changing its indexing policy. Five tests and browser checks pass; changes await publication.
 - [x] Keep `/` and `/features` accessible to signed-in browser users; preserve native-app entry behavior. Six targeted tests pass; controlled signed-in browser checks keep `/`, `/features`, `/docs` and `/mobile` at their chosen addresses with no page errors. Live session unavailable in the sandbox.
 - [x] Check public-page entry points and shared sign-in handling for unwanted redirects to incidents: homepage, features, docs/articles/legal indexes and details, mobile, apps and details, usecases and details, public previews, demos, shared layouts and listeners. Only the browser homepage had an automatic incidents redirect; login entry and external pricing/blog redirects remain intentional.
 

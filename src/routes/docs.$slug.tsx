@@ -1,10 +1,15 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import DocsPage from '@/pages/docs/DocsPage';
 import { routeMeta } from '@/lib/routeMeta';
 import { getDocContent } from '@/lib/docs.functions';
 import { getDocGroup } from '@/components/docs/docGroups';
+import { gettingStartedRedirect } from '@/lib/docsCanonical';
 
 export const Route = createFileRoute("/docs/$slug")({
+  beforeLoad: ({ location }) => {
+    const href = gettingStartedRedirect(location);
+    if (href) throw redirect({ href, statusCode: 301, replace: true });
+  },
   loader: async ({ params }) => {
     // On the client, avoid blocking route transitions with server function network requests.
     // Return immediately for an instantaneous swap, allowing DocsPage and MarkdownRenderer

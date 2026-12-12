@@ -27,6 +27,7 @@ const DOCS_CHART_SOURCES: NonNullable<UsecaseAlluvialDiagramProps['overview']>['
 
 // Documentation chart width on roomy screens: 100px wider than the chart's built-in default.
 const DOCS_CHART_WIDTH = 640;
+const DOCS_CHART_SCALE = 1.2;
 
 const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecoration: 'none', fontSize: 15, overflowWrap: 'anywhere', '&:hover': { color: 'primary.main', textDecoration: 'underline' } };
 
@@ -45,9 +46,14 @@ export default function DocsIndexPage() {
   // The slot is tracked through state so measuring starts whenever it mounts, including after a late load.
   const [chartSlot, setChartSlot] = useState<HTMLDivElement | null>(null);
   const [chartWidth, setChartWidth] = useState<number | undefined>(undefined);
+  const [chartScale, setChartScale] = useState(DOCS_CHART_SCALE);
   useEffect(() => {
     if (!chartSlot || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setChartWidth(Math.max(280, Math.min(DOCS_CHART_WIDTH, Math.floor(chartSlot.clientWidth) - 32)));
+    const measure = () => {
+      const scale = Math.min(DOCS_CHART_SCALE, chartSlot.clientWidth / 312);
+      setChartScale(scale);
+      setChartWidth(Math.max(280, Math.min(DOCS_CHART_WIDTH, Math.floor(chartSlot.clientWidth / scale) - 32)));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(chartSlot);
@@ -213,8 +219,8 @@ export default function DocsIndexPage() {
             linkComponent={Link}
             hideIllustration
             afterHero={
-              <Box ref={setChartSlot} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, display: 'flex', justifyContent: 'center', pt: '23px', mb: '-53px' }}>
-                <Box sx={{ width: '100%', maxWidth: DOCS_CHART_WIDTH + 32 }}>
+              <Box ref={setChartSlot} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, display: 'flex', justifyContent: 'center', pt: `${23 + 30 * (chartScale - 1)}px`, mb: `${-53 - 30 * (chartScale - 1)}px` }}>
+                <Box sx={{ width: `calc(100% / ${chartScale})`, maxWidth: DOCS_CHART_WIDTH + 32, zoom: chartScale }}>
                   <UsecaseAlluvialDiagram
                     chartWidth={chartWidth ?? DOCS_CHART_WIDTH}
                     sourceCategory="siem"

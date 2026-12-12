@@ -4,10 +4,10 @@
  * signed-in user, workflows or the incident list on their own; without this
  * every one of them downloads the same answer again.
  *
- * Only requests that are still in flight are shared, so nothing is served
- * from an old answer: once a request has finished, the next caller sends a
- * new one. A write (anything that is not a GET) also stops later reads from
- * joining a read that started before it.
+ * Requests still in flight are shared, and a finished answer is reused for
+ * one second, which covers parts of a page that ask one after another during
+ * the same load. A write (anything that is not a read) drops all of it, so a
+ * read after a save always goes to the server.
  */
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -28,15 +28,40 @@ const abortError = (signal: AbortSignal): unknown =>
   (signal as AbortSignal & { reason?: unknown }).reason ??
   new DOMException('The operation was aborted.', 'AbortError');
 
+/** A finished answer is handed to identical requests for this long. */
+const REUSE_MS = 1_000;
+
+// Reads the backend takes as POST: one stored item, or a search. They change nothing.
+const READ_POST = /\/(?:get_cache|search)(?:\?|$)/;
+
+const urlOf = (input: RequestInfo | URL): string =>
+  typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
 const shareKey = (input: RequestInfo | URL, init?: RequestInit): string | null => {
   if (typeof input !== 'string' && !(input instanceof URL)) return null;
-  if ((init?.method || 'GET').toUpperCase() !== 'GET') return null;
-  if (init?.body != null) return null;
+  const method = (init?.method || 'GET').toUpperCase();
+  const url = String(input);
+  let body = '';
+  if (method === 'POST' && READ_POST.test(url) && typeof init?.body === 'string') {
+    // get_cache reads one stored item with a POST; it changes nothing.
+    body = init.body;
+  } else if (method !== 'GET' || init?.body != null) {
+    return null;
+  }
+  // The caller asked for a fresh answer explicitly.
+  if (init?.cache === 'no-store' || init?.cache === 'no-cache' || init?.cache === 'reload') return null;
   try {
-    const headers: string[] = [];
-    new Headers(init?.headers).forEach((value, name) => headers.push(`${name}:${value}`));
-    headers.sort();
-    return [String(input), init?.credentials || '', init?.cache || '', headers.join('\n')].join('|');
+    // Only the headers that decide whose data comes back; callers differ in
+    // harmless ones such as Content-Type on a read.
+    const headers = new Headers(init?.headers);
+    return [
+      method,
+      url,
+      init?.credentials || '',
+      headers.get('authorization') || '',
+      headers.get('org-id') || '',
+      body,
+    ].join('|');
   } catch {
     return null;
   }
@@ -44,6 +69,10 @@ const shareKey = (input: RequestInfo | URL, init?: RequestInit): string | null =
 
 export const createCoalescedFetch = (original: FetchLike): FetchLike => {
   const inFlight = new Map<string, Shared>();
+  const recent = new Map<string, { response: Response; at: number }>();
+  // Bumped by every write, so an answer that was requested before a write is
+  // never kept for reuse after it.
+  let inFlightGeneration = 0;
 
   return (input, init) => {
     const key = shareKey(input, init);
@@ -51,20 +80,31 @@ export const createCoalescedFetch = (original: FetchLike): FetchLike => {
       // A write may change what a read returns, so reads that start after it
       // must not join a read that began before it.
       const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      // get_cache reads one stored item with a POST; it changes nothing.
-      if (method !== 'GET' && !/\/get_cache(?:\?|$)/.test(url)) inFlight.clear();
+      if (method !== 'GET' && !READ_POST.test(urlOf(input))) {
+        inFlight.clear();
+        recent.clear();
+        inFlightGeneration += 1;
+      }
       return original(input, init);
     }
 
     const signal = init?.signal ?? null;
     if (signal?.aborted) return Promise.reject(abortError(signal));
 
+    // Parts of a page that ask one after another, moments apart, get the
+    // answer that just arrived instead of downloading it again.
+    const done = recent.get(key);
+    if (done) {
+      if (Date.now() - done.at < REUSE_MS) return Promise.resolve(done.response.clone());
+      recent.delete(key);
+    }
+
     let shared = inFlight.get(key);
     if (shared && Date.now() - shared.startedAt > MAX_JOIN_AGE_MS) shared = undefined;
 
     if (!shared) {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const generation = inFlightGeneration;
       const { signal: _ignored, ...rest } = init || {};
       const created: Shared = {
         controller,
@@ -76,7 +116,13 @@ export const createCoalescedFetch = (original: FetchLike): FetchLike => {
       const release = () => {
         if (inFlight.get(key) === created) inFlight.delete(key);
       };
-      created.promise.then(release, release);
+      created.promise.then((response) => {
+        release();
+        if (response.ok && inFlightGeneration === generation) {
+          recent.set(key, { response, at: Date.now() });
+          if (recent.size > 200) recent.delete(recent.keys().next().value as string);
+        }
+      }, release);
       inFlight.set(key, created);
       shared = created;
     }

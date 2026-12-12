@@ -2,7 +2,7 @@ import { type Context, createContext, useContext, useState, useEffect, useMemo, 
 import { registerTenantRegions } from '@/lib/tenantApiUrl';
 import { setRegionCookie } from '@/lib/regionRouting';
 import { getApiUrl, getAuthHeader, getSessionAuthHeader, setRegionUrl, resetRegionUrl, getTrackedOrgId, applyRegionFromPayload, setHostBaseUrl, getHostBaseUrl, setSessionToken as persistSessionToken, clearAuthTokens, getSessionToken, isDevEnvironment, isCloud, mapCloudRegionUrl, getDefaultBaseUrl, getRegionUrl, isCapacitorNative, isCrossDomainBackend } from '@/Shuffle-Core/api';
-import { setRuntimeOrgId } from '@/Shuffle-Core/datastore';
+import { setRuntimeOrgId, ORG_ID_MISSING_EVENT } from '@/Shuffle-Core/datastore';
 import { invalidateAuthenticatedAppsCache } from '@/Shuffle-Core/authenticatedApps';
 
 const TAB_FOCUS_GETINFO_COOLDOWN_MS = 60 * 1000; // 60 seconds cooldown between tab-in getinfo audits
@@ -257,6 +257,29 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [fetchUserInfo]);
 
 
+  // When the account lookup failed at startup (backend unreachable), the org
+  // is unknown and every page's load and Retry stops before sending anything.
+  // A page asking for the org is the cue to look the account up again, so
+  // Retry recovers once the backend is back instead of needing a reload.
+  const bootVerifyingRef = useRef(false);
+  const orgRecoveryRef = useRef<{ inFlight: boolean; lastAt: number }>({ inFlight: false, lastAt: 0 });
+  useEffect(() => {
+    const recover = async () => {
+      const state = orgRecoveryRef.current;
+      if (bootVerifyingRef.current || state.inFlight) return;
+      if (Date.now() - state.lastAt < 2000) return;
+      state.inFlight = true;
+      try {
+        await fetchUserInfo(getSessionToken());
+      } finally {
+        state.inFlight = false;
+        state.lastAt = Date.now();
+      }
+    };
+    window.addEventListener(ORG_ID_MISSING_EVENT, recover);
+    return () => window.removeEventListener(ORG_ID_MISSING_EVENT, recover);
+  }, [fetchUserInfo]);
+
   // Verify authentication on mount (runs once when app loads).
   // If we already hydrated from cache, this runs in the background and only
   // tears down auth on an explicit unauthenticated response — transient
@@ -365,7 +388,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     // Watchdog: never leave the app stuck on "Checking login details…" if the
     // backend is unreachable or the request never settles.
     const watchdog = window.setTimeout(() => setIsLoading(false), 16000);
-    verifyAuth().finally(() => window.clearTimeout(watchdog));
+    bootVerifyingRef.current = true;
+    verifyAuth().finally(() => {
+      bootVerifyingRef.current = false;
+      window.clearTimeout(watchdog);
+    });
     // Only run once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

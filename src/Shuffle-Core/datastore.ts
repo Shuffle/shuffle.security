@@ -163,6 +163,13 @@ const getOrgId = (): string | null => {
  * Poll for a short window instead — normal boots resolve in well under a
  * second.
  */
+/**
+ * Dispatched on window when a request needs the org id and none is known.
+ * The host app can answer by loading the signed-in account again; the request
+ * keeps waiting for a short window and goes out once the org id appears.
+ */
+export const ORG_ID_MISSING_EVENT = 'shuffle-core:org-id-missing';
+
 const ORG_ID_WAIT_MS = 8000;
 const ORG_ID_POLL_MS = 100;
 
@@ -170,6 +177,8 @@ const waitForOrgId = async (): Promise<string | null> => {
   const immediate = getOrgId();
   if (immediate) return immediate;
   if (typeof window === 'undefined') return null;
+
+  try { window.dispatchEvent(new CustomEvent(ORG_ID_MISSING_EVENT)); } catch { /* ignore */ }
 
   const deadline = Date.now() + ORG_ID_WAIT_MS;
   while (Date.now() < deadline) {

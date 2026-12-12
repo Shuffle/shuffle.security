@@ -145,6 +145,24 @@ export interface UsecaseAlluvialDiagramProps extends ShuffleCoreHostProps {
    * than the default. Ignored for the two-stage (no source) layout.
    */
   chartWidth?: number;
+  /**
+   * Opt-in overview variant: the left column shows a small mix of the tenant's
+   * incident and vulnerability sources (examples when signed out), and the
+   * right column shows named outcomes as text instead of destination apps.
+   * Hosts that do not pass it get the regular chart.
+   */
+  overview?: {
+    /** Outcome names for the right column, top to bottom. */
+    outcomes: string[];
+    /** Column title under the outcomes. */
+    outcomesLabel?: string;
+    /** Incident sources to show (default 2). */
+    incidentSources?: number;
+    /** Vulnerability sources to show (default 1). */
+    vulnerabilitySources?: number;
+    /** Upper bound for the whole left column (default 4). */
+    maxSources?: number;
+  };
 }
 
 // ── Pattern matchers ───────────────────────────────────────────────────────────
@@ -1078,6 +1096,7 @@ export default function UsecaseAlluvialDiagram({
   workflows: initialWorkflows,
   hideAddControls = false,
   chartWidth,
+  overview,
 }: UsecaseAlluvialDiagramProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   // isLoggedIn comes from props (host injects); defaults to false.
@@ -1770,7 +1789,7 @@ export default function UsecaseAlluvialDiagram({
   // If shouldOmitSource is true (e.g. Notifications), omit the left column entirely.
   // If lockSource is true, Shuffle/Cases is fixed as the only source node (cannot be changed).
   // Otherwise if highlightCategory is set, show ingest workflow apps with highlighting.
-  const sourceApps = useMemo(() => {
+  const baseSourceApps = useMemo(() => {
     if (shouldOmitSource) {
       return [];
     }
@@ -1889,7 +1908,7 @@ export default function UsecaseAlluvialDiagram({
   }, [manualSourceApps, allApps, sourceCategory, highlightCategory, ingestAppNames, vulnAppNames, isVulnFlow, isLoggedIn, guestSourceNames, guestAppIcons, hiddenApps, webhookNode, lockSource, shouldOmitSource, isForwardTicketsFlow, usecaseLabel, ingestHealth, forwardHealth]);
 
   // Target/destination apps: user-selectable
-  const targetApps = useMemo(() => {
+  const baseTargetApps = useMemo(() => {
     if (!isLoggedIn) {
       const samples = getSampleApps(targetCategory);
       // Add guest-selected apps from URL
@@ -1992,6 +2011,69 @@ export default function UsecaseAlluvialDiagram({
     return matched;
   }, [allApps, targetCategory, forwardAppNames, notificationAppNames, notificationWfEnabled, isNotificationFlow, isForwardTicketsFlow, isForwardTicketsContext, isLoggedIn, guestDestNames, guestAppIcons, hiddenApps, manualDestApps, notifHealth, forwardHealth]);
 
+  // Overview variant: at most a handful of sources, mixing incident and vulnerability tools.
+  const overviewSourceApps = useMemo<AppNode[] | null>(() => {
+    if (!overview) return null;
+    const incidentCount = overview.incidentSources ?? 2;
+    const vulnCount = overview.vulnerabilitySources ?? 1;
+    const maxSources = overview.maxSources ?? 4;
+    const examples = (): AppNode[] => [
+      ...getSampleApps('siem').slice(0, incidentCount),
+      ...getSampleApps('vulnerabilities').slice(0, vulnCount),
+    ].slice(0, maxSources).map(a => ({ ...a, isHighlighted: true, isEnabled: true }));
+    if (!isLoggedIn) return examples();
+
+    const isVulnSource = (name: string) =>
+      isVulnScannerApp(name) || matchesCategory(name, 'vulnerabilities') || matchesCategory(name, 'asset_management');
+    const isIncidentSource = (name: string) =>
+      Boolean(ingestAppNames?.has(normalizeAppName(name))) ||
+      matchesCategory(name, 'siem') || matchesCategory(name, 'edr') || matchesCategory(name, 'email');
+    const isActive = (name: string) => Boolean(ingestAppNames?.has(normalizeAppName(name)) || vulnAppNames?.has(normalizeAppName(name)));
+    const rank = (a: AppNode) => (isActive(a.name) ? 0 : 2) + (a.hasValidAuth ? 0 : 1);
+    const candidates = allApps.filter(a => !isShuffleInternalApp(a.name));
+    const vulnPool = candidates
+      .filter(a => isVulnSource(a.name))
+      .map(a => {
+        const active = Boolean(vulnAppNames?.has(normalizeAppName(a.name)));
+        return { ...a, isHighlighted: active || a.hasValidAuth, isEnabled: active || a.hasValidAuth };
+      })
+      .sort((a, b) => rank(a) - rank(b));
+    const incidentPool = candidates
+      .filter(a => !isVulnSource(a.name) && isIncidentSource(a.name))
+      .map(a => {
+        const active = Boolean(ingestAppNames?.has(normalizeAppName(a.name)));
+        return {
+          ...a,
+          // Connected tools count as flowing here; tools used by the ingest workflow are listed first.
+          isHighlighted: active || a.hasValidAuth,
+          isEnabled: active || a.hasValidAuth,
+          isBlocked: active && Boolean(ingestHealth?.hasProblem),
+          blockReason: ingestHealth?.primaryProblem?.description,
+          actionUrl: ingestHealth?.primaryProblem?.actionUrl,
+        };
+      })
+      .sort((a, b) => rank(a) - rank(b));
+    const picked: AppNode[] = [...incidentPool.slice(0, incidentCount), ...vulnPool.slice(0, vulnCount)];
+    const rest: AppNode[] = [...incidentPool.slice(incidentCount), ...vulnPool.slice(vulnCount)];
+    const result = [...picked, ...rest].slice(0, maxSources);
+    return result.length > 0 ? result : examples();
+  }, [overview, isLoggedIn, allApps, ingestAppNames, vulnAppNames, ingestHealth]);
+
+  const overviewTargetApps = useMemo<AppNode[] | null>(() => {
+    if (!overview) return null;
+    return overview.outcomes.map((label, i) => ({
+      id: `outcome-${i}`,
+      name: label,
+      icon: '',
+      hasValidAuth: true,
+      isActiveOnly: false,
+      isEnabled: true,
+    }));
+  }, [overview]);
+
+  const sourceApps = overviewSourceApps ?? baseSourceApps;
+  const targetApps = overviewTargetApps ?? baseTargetApps;
+
   const sourceMeta = TOOL_CATEGORIES.find(c => c.id === sourceCategory);
   const targetMeta = TOOL_CATEGORIES.find(c => c.id === targetCategory);
 
@@ -2006,7 +2088,9 @@ export default function UsecaseAlluvialDiagram({
           ? 'Ingestion Sources'
           : (sourceMeta?.label || sourceCategory);
 
-  const targetLabel = isNotificationFlow
+  const targetLabel = overview
+    ? (overview.outcomesLabel ?? '')
+    : isNotificationFlow
     ? 'Notifications'
     : isForwardTicketsFlow
       ? 'Destination'
@@ -2048,9 +2132,12 @@ export default function UsecaseAlluvialDiagram({
   const svgWidth = shouldOmitSource ? 420 : (chartWidth && chartWidth > 0 ? Math.max(280, Math.round(chartWidth)) : (colWidth * 3 + 300));
 
   const leftX = svgPadding + nodeSize / 2;
-  const shuffleX = shouldOmitSource ? (svgPadding + 44) : (svgWidth / 2);
-  const centerX = shouldOmitSource ? shuffleX : (svgWidth / 2);
-  const rightX = svgWidth - svgPadding - nodeSize / 2;
+  // Overview outcomes are text, so the right column starts further in and the hub sits between the columns.
+  const outcomeTextWidth = svgWidth < 420 ? 112 : 150;
+  const rightX = overview ? svgWidth - outcomeTextWidth : svgWidth - svgPadding - nodeSize / 2;
+  const hubX = overview ? (leftX + rightX) / 2 : svgWidth / 2;
+  const shuffleX = shouldOmitSource ? (svgPadding + 44) : hubX;
+  const centerX = shouldOmitSource ? shuffleX : hubX;
 
   const centerY = (svgHeight - 30 - showMoreSpace) / 2;
   const fromX = shouldOmitSource ? (shuffleX + 28) : (centerX + 28);
@@ -2344,7 +2431,7 @@ export default function UsecaseAlluvialDiagram({
           <text x={shuffleX} y={svgHeight + 16} textAnchor="middle" fill="hsl(var(--muted-foreground))" fontSize="11" fontWeight="600">
             Shuffle
           </text>
-          <text x={rightX} y={svgHeight + 16} textAnchor="middle" fill="hsl(var(--muted-foreground))" fontSize="11" fontWeight="600">
+          <text x={overview ? rightX - nodeSize / 2 : rightX} y={svgHeight + 16} textAnchor={overview ? 'start' : 'middle'} fill="hsl(var(--muted-foreground))" fontSize="11" fontWeight="600">
             {targetLabel}
           </text>
         </svg>
@@ -2450,6 +2537,14 @@ export default function UsecaseAlluvialDiagram({
                   pointerEvents: 'auto',
                 }}
               >
+                {overview ? (
+                  <Box sx={{ height: nodeSize, display: 'flex', alignItems: 'center', gap: 1, whiteSpace: 'nowrap' }}>
+                    <Box sx={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, bgcolor: 'hsl(var(--primary))' }} />
+                    <Typography sx={{ fontSize: svgWidth < 420 ? 12 : 14, fontWeight: 600, lineHeight: 1.2, color: 'text.primary' }}>
+                      {app.name}
+                    </Typography>
+                  </Box>
+                ) : (
                 <AppBubble
                   app={app}
                   size={nodeSize}
@@ -2463,6 +2558,7 @@ export default function UsecaseAlluvialDiagram({
                   onPrimaryClick={onBubbleClick ? (name, el, s) => !!onBubbleClick({ appName: name, side: s, anchorEl: el }) : undefined}
                   isNotification={isNotificationFlow}
                 />
+                )}
               </Box>
             );
           })}

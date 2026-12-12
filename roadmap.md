@@ -8,3 +8,4 @@
 - [x] Loading speed: first page load kept light; on-demand panels (drawers, dialogs, detail tools) sideload in the background once the page has loaded.
 - [ ] Loading speed follow-ups: Agents, Admin, Vulnerabilities and Incident detail pages are still the heaviest; the demo tour data still loads on every page; landing navbar animation library loads for signed-in users too.
 - [x] /docs: remove the old illustration, show only the real alluvial chart with tenant data, wider on this page only, add buttons hidden; other placements unchanged.
+- [x] /docs chart only: right side shows response actions (Isolate host, Patch vulnerability, Trigger re-scan); left shows 2 incident sources and 1 vulnerability source, 4 max.

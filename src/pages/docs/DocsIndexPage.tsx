@@ -13,6 +13,9 @@ import UsecaseAlluvialDiagram from '@/Shuffle-Core/views/UsecaseAlluvialDiagram'
 
 const searchClient = liteClient('JNSS5CFDZZ', '33e4e3564f4f060e96e0531957bed552');
 
+// Response actions shown on the right of the documentation chart.
+const DOCS_CHART_OVERVIEW = { outcomes: ['Isolate host', 'Patch vulnerability', 'Trigger re-scan'], outcomesLabel: 'Response actions' };
+
 const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecoration: 'none', fontSize: 15, overflowWrap: 'anywhere', '&:hover': { color: 'primary.main', textDecoration: 'underline' } };
 
 export default function DocsIndexPage() {
@@ -199,6 +202,7 @@ export default function DocsIndexPage() {
                     highlightCategory="siem"
                     isLoggedIn={isAuthenticated}
                     hideAddControls
+                    overview={DOCS_CHART_OVERVIEW}
                   />
                 </Box>
               </Box>

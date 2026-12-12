@@ -7,7 +7,7 @@
  * API on demand during generation and rendered as a paginated table, scoped
  * to the chosen time range where the data carries a timestamp.
  */
-import { jsPDF } from 'jspdf';
+import type { jsPDF } from 'jspdf';
 import { getApiUrl, getAuthHeader } from '../../api';
 
 export type ReportSectionId =
@@ -439,7 +439,9 @@ export const buildReportPdf = async ({
   tables,
   filename,
 }: ReportPdfOptions): Promise<void> => {
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  // The PDF writer is fetched when a report is built, not with the page.
+  const { jsPDF: JsPdf } = await import('jspdf');
+  const pdf = new JsPdf({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
 

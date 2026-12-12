@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { isAgentRoute } from '@/Shuffle-MCPs/agentContextRegistry';
+import { isAgentRoute } from '@/Shuffle-MCPs/agentRoutes';
 
 export type AgentDrawerTab = 'run' | 'permissions' | 'localLLM';
 

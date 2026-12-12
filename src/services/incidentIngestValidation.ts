@@ -6,7 +6,8 @@
 
 import { getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { getDatastoreByCategory, DATASTORE_CATEGORIES, DatastoreItem } from '@/Shuffle-Core/datastore';
-import { fetchExecution, WorkflowExecution } from '@/Shuffle-Core/components/WorkflowRunExplorer';
+import { fetchExecution } from '@/Shuffle-Core/components/workflowExecutionApi';
+import type { WorkflowExecution } from '@/Shuffle-Core/components/WorkflowRunExplorer';
 import { getNextSampleAlert, SampleAlert } from '@/services/sampleAlerts';
 
 export type IngestionStage = 'idle' | 'sending' | 'validating' | 'polling' | 'complete' | 'failed';

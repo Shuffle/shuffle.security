@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { routeMeta } from '@/lib/routeMeta';
-import { AgentsRoute } from '@/components/routing/routeShims';
+import { AgentsRoute } from '@/components/routing/AgentsRoute';
 
 export const Route = createFileRoute("/_dash/agents/$executionId")({
   head: () =>

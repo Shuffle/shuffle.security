@@ -372,5 +372,3 @@ function PasswordResetPage() {
   </Box>
   );
 }
-
-export default PasswordResetPage;

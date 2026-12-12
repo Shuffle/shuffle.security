@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { routeMeta } from '@/lib/routeMeta';
-import { UsecasesPage } from '@/components/routing/routeShims';
+import { UsecasesPage } from '@/components/routing/UsecasesRoute';
 
 export const Route = createFileRoute("/_cond/usecases/$flowId/")({
   head: () =>

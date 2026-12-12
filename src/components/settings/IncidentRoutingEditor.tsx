@@ -1,3 +1,4 @@
+import { DEFAULT_ROUTING_ENTITY_CATEGORY } from './incidentRoutingDefaults';
 import * as React from 'react';
 /**
  * IncidentRoutingEditor — multi-tenant incident routing rules.
@@ -85,7 +86,8 @@ import { useWorkflows } from '@/hooks/useWorkflows';
 import { invalidateWorkflowsCache } from '@/Shuffle-Core/views/appsFetchCache';
 import { generateRuleSample, findRuleTestSample } from '@/utils/routingSampleGenerator';
 import { deleteDatastoreItem, getDatastoreByCategory, getDatastoreItem, setDatastoreItem } from '@/Shuffle-Core/datastore';
-import { AgentExecutionDrawer } from '@/Shuffle-MCPs';
+// Fetched the first time an agent run is opened from a rule test.
+const AgentExecutionDrawer = React.lazy(() => import('@/components/lazy/AgentExecutionDrawer'));
 import { DatastoreEntryEditDialog, type DatastoreEntryRecord } from '@/Shuffle-Core/components/DatastoreEntryEditDialog';
 import type { AgentRun } from '@/Shuffle-MCPs/agentActivity';
 import { verifyRoutingActions, type ActionCheck } from '@/utils/routingResponseVerifier';
@@ -342,7 +344,7 @@ const summarizeAction = (a: RoutingAction, orgName?: string): string => {
   }
 };
 
-export const DEFAULT_ROUTING_ENTITY_CATEGORY = 'shuffle-security_incidents';
+export { DEFAULT_ROUTING_ENTITY_CATEGORY };
 
 interface IncidentRoutingEditorProps {
   /**
@@ -2954,7 +2956,11 @@ const IncidentRoutingEditorInner = ({
         fallbackCategory={entityCategory}
         onClose={() => setSampleEntry(null)}
       />
-      <AgentExecutionDrawer open={!!openAgentRun} onClose={() => setOpenAgentRun(null)} run={openAgentRun} />
+      {openAgentRun && (
+        <React.Suspense fallback={null}>
+          <AgentExecutionDrawer open={!!openAgentRun} onClose={() => setOpenAgentRun(null)} run={openAgentRun} />
+        </React.Suspense>
+      )}
     </Box>
   );
 };

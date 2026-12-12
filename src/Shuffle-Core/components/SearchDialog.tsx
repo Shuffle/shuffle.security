@@ -63,7 +63,9 @@ import {
   slugify,
 } from '../config/usecases';
 
-export const SEARCH_OPEN_EVENT = 'search:open';
+import { SEARCH_OPEN_EVENT } from './searchEvents';
+
+export { SEARCH_OPEN_EVENT };
 
 const ALGOLIA_APP_ID = 'JNSS5CFDZZ';
 const ALGOLIA_API_KEY = '33e4e3564f4f060e96e0531957bed552';

@@ -181,6 +181,29 @@ export type {
   ExecutionNotification,
 } from "./components/NotificationsDrawer";
 
+// Docs landing page (content area only; the host supplies navbar/sidebar/links).
+import DocsLandingRaw from "./views/docs/DocsLanding";
+export const DocsLanding = withTheme(DocsLandingRaw, "DocsLanding");
+export type {
+  DocsLandingProps,
+  DocsLandingHeroApp,
+} from "./views/docs/DocsLanding";
+export {
+  DOC_GROUPS,
+  DOC_LABEL_OVERRIDES,
+  START_HERE,
+  getDocGroup,
+  getDocDisplayLabel,
+  groupDocs,
+  normalizeSlug,
+} from "./views/docs/docGroups";
+export type {
+  DocGroupDefinition,
+  DocGroupId,
+  DocListEntry,
+  StartHereCard,
+} from "./views/docs/docGroups";
+
 // Unified Search Dialog (Command Palette) — shared between Shuffle Core and Shuffle Security
 export { SearchDialog } from "./themed/SearchDialog";
 export { SEARCH_OPEN_EVENT } from "./components/searchEvents";

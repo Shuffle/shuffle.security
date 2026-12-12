@@ -589,6 +589,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       } else {
         // /change responds with the new tenant's region_url and resolved org_id (e.g. support pivot UUID)
         const changeData = await response.json().catch(() => null);
+        if (changeData?.reason === 'SSO_REDIRECT' && typeof changeData?.url === 'string' && changeData.url) {
+          if (previousRegionUrl) {
+            setRegionUrl(previousRegionUrl, previousOrgId);
+          } else {
+            resetRegionUrl();
+          }
+          setRuntimeOrgId(previousOrgId || null);
+          window.location.href = changeData.url;
+          return;
+        }
         const resolvedOrgId = changeData?.org_id || orgId;
         if (resolvedOrgId) {
           setRuntimeOrgId(resolvedOrgId);

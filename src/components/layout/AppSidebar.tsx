@@ -605,14 +605,18 @@ export const AppSidebar = ({ collapsed, onToggle }: AppSidebarProps) => {
     userInfo?.active_org?.region_url,
   ]);
 
-  const organizations = useMemo(
-    () =>
-      (userInfo?.orgs || []).map((org) => ({
-        ...org,
-        region_url: org.region_url || regionUrlByOrgId.get(org.id),
-      })),
-    [userInfo?.orgs, regionUrlByOrgId],
-  );
+  const organizations = useMemo(() => {
+    const orgs = userInfo?.orgs || [];
+    const activeOrg = userInfo?.active_org;
+    const withActive =
+      activeOrg?.id && !orgs.some((org) => org.id === activeOrg.id)
+        ? [...orgs, activeOrg]
+        : orgs;
+    return withActive.map((org) => ({
+      ...org,
+      region_url: org.region_url || regionUrlByOrgId.get(org.id),
+    }));
+  }, [userInfo?.orgs, userInfo?.active_org, regionUrlByOrgId]);
   const sortedOrgs = useMemo(
     () => sortOrgsWithHierarchy(organizations),
     [organizations],

@@ -1,3 +1,4 @@
+import { createCoalescedFetch } from './fetchCoalesce';
 /**
  * Rewrites any backend API request pointing to *.shuffler.io to *.shuffle.security
  * while running on Shuffle Security.
@@ -253,6 +254,8 @@ export const installFetchBreaker = () => {
   installed = true;
 
   const original = window.fetch.bind(window);
+  // Identical reads asked for at the same moment share one request.
+  const shared = createCoalescedFetch(original);
 
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const finalInput = rewriteShufflerApiToShuffleSecurity(input);
@@ -304,7 +307,7 @@ export const installFetchBreaker = () => {
 
     let response: Response;
     try {
-      response = await original(finalInput, authenticatedInit);
+      response = await shared(finalInput, authenticatedInit);
     } catch (err: any) {
       const ts = Date.now();
       entry.failures.push(ts);

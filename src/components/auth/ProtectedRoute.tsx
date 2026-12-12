@@ -16,11 +16,14 @@ interface ProtectedRouteProps {
 interface AuthCheckingOverlayProps {
   isMobile: boolean;
   knownLoggedOut: boolean;
+  hydrated: boolean;
+  failed: boolean;
+  onRetry: () => void;
 }
 
 const AUTH_PATHS = new Set(['/login', '/register']);
 
-const AuthCheckingOverlay = ({ isMobile, knownLoggedOut }: AuthCheckingOverlayProps) => {
+const AuthCheckingOverlay = ({ hydrated, failed, onRetry }: AuthCheckingOverlayProps) => {
   const theme = useTheme();
   const [tier, setTier] = useState(0); // 0=initial, 1=>4s, 2=>10s, 3=>15s timeout
 
@@ -35,24 +38,18 @@ const AuthCheckingOverlay = ({ isMobile, knownLoggedOut }: AuthCheckingOverlayPr
     };
   }, []);
 
-  const handleRetry = () => {
-    if (typeof window !== 'undefined') {
-      window.location.reload();
-    }
-  };
-
   const primary =
-    tier === 0
+    !hydrated ? 'Opening Shuffle Security…' : failed ? 'Could not verify your session' : tier === 0
       ? 'Checking login details…'
       : tier === 1
         ? 'Still checking login details…'
         : tier === 2
           ? 'This is taking longer than usual'
-          : 'Could not verify your session';
+          : 'Still verifying your session';
 
   const secondary =
-    tier === 3
-      ? 'The request timed out. Please check your connection and try again.'
+    !hydrated ? 'Preparing your session.' : failed ? 'Shuffle could not confirm your login. Try again; this does not mean you are signed out.' : tier === 3
+      ? 'Waiting for Shuffle to confirm your session.'
       : tier === 2
         ? 'Your connection or the server appears slow. We are still trying to reach Shuffle.'
         : 'Contacting Shuffle to verify your session.';
@@ -73,7 +70,7 @@ const AuthCheckingOverlay = ({ isMobile, knownLoggedOut }: AuthCheckingOverlayPr
         textAlign: 'center',
       }}
     >
-      {tier < 3 && (
+      {!failed && (
         <CircularProgress size={44} thickness={4} sx={{ color: theme.palette.primary.main }} />
       )}
       <Typography sx={{ fontSize: '0.95rem', fontWeight: 600, color: 'hsl(var(--foreground))' }}>
@@ -82,10 +79,10 @@ const AuthCheckingOverlay = ({ isMobile, knownLoggedOut }: AuthCheckingOverlayPr
       <Typography sx={{ fontSize: '0.8rem', color: 'hsl(var(--muted-foreground))', maxWidth: 360, lineHeight: 1.5 }}>
         {secondary}
       </Typography>
-      {tier === 3 && (
+      {failed && (
         <Button
           variant="outlined"
-          onClick={handleRetry}
+          onClick={onRetry}
           sx={{
             mt: 1,
             borderRadius: 2,
@@ -156,7 +153,7 @@ const AuthCheckingOverlay = ({ isMobile, knownLoggedOut }: AuthCheckingOverlayPr
 };
 
 export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, sessionCheckError, retrySessionCheck } = useAuth();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const isMobile = useMediaQuery('(max-width:767px)');
@@ -191,8 +188,8 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
     return <>{children}</>;
   }
 
-  if (isLoading || !hydrated) {
-    return <AuthCheckingOverlay isMobile={isMobile} knownLoggedOut={knownLoggedOut} />;
+  if (isLoading || !hydrated || (!isAuthenticated && sessionCheckError)) {
+    return <AuthCheckingOverlay key={isLoading ? 'checking' : 'failed'} isMobile={isMobile} knownLoggedOut={knownLoggedOut} hydrated={hydrated} failed={hydrated && !isLoading && sessionCheckError} onRetry={retrySessionCheck} />;
   }
 
   if (!isAuthenticated) {

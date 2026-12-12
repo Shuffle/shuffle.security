@@ -4,6 +4,7 @@ import { setRegionCookie } from '@/lib/regionRouting';
 import { getApiUrl, getAuthHeader, getSessionAuthHeader, setRegionUrl, resetRegionUrl, getTrackedOrgId, applyRegionFromPayload, setHostBaseUrl, getHostBaseUrl, setSessionToken as persistSessionToken, clearAuthTokens, getSessionToken, isDevEnvironment, isCloud, mapCloudRegionUrl, getDefaultBaseUrl, getRegionUrl, isCapacitorNative, isCrossDomainBackend } from '@/Shuffle-Core/api';
 import { setRuntimeOrgId, ORG_ID_MISSING_EVENT } from '@/Shuffle-Core/datastore';
 import { invalidateAuthenticatedAppsCache } from '@/Shuffle-Core/authenticatedApps';
+import { sessionRequest } from './sessionRequest';
 
 const TAB_FOCUS_GETINFO_COOLDOWN_MS = 60 * 1000; // 60 seconds cooldown between tab-in getinfo audits
 
@@ -52,6 +53,8 @@ interface AuthContextType {
   login: (token: string, verifiedUserInfo?: any) => Promise<boolean>;
   logout: () => Promise<void>;
   isLoading: boolean;
+  sessionCheckError: boolean;
+  retrySessionCheck: () => void;
   refreshUserInfo: () => Promise<void>;
   setActiveOrg: (orgId: string) => Promise<void>;
   orgMismatchWarning: boolean;
@@ -82,6 +85,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionCheckError, setSessionCheckError] = useState(false);
+  const [verificationAttempt, setVerificationAttempt] = useState(0);
+  const retrySessionCheck = useCallback(() => {
+    setSessionCheckError(false);
+    setIsLoading(true);
+    setVerificationAttempt((attempt) => attempt + 1);
+  }, []);
   const [orgMismatchWarning, setOrgMismatchWarning] = useState(false);
   const lastGetInfoTimeRef = useRef<number>(Date.now());
 
@@ -146,9 +156,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     lastGetInfoTimeRef.current = Date.now();
     // Hard timeout: if the backend is unavailable the request can otherwise
     // hang forever and the "Checking login details…" overlay never resolves.
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
+      return await sessionRequest(async (signal) => {
       // Normal cookie login is the primary authentication method.
       // If an explicit token argument is passed (e.g. Bearer fallback verification), use it.
       // Otherwise only send Bearer if auth mode is explicitly 'bearer' or Capacitor native.
@@ -175,7 +184,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         response = await fetch(getApiUrl('/api/v1/getinfo'), {
           method: 'GET',
           credentials: 'include',
-          signal: controller.signal,
+          signal,
           headers: {
             ...(tokenToSend ? { Authorization: `Bearer ${tokenToSend}` } : {}),
             'Content-Type': 'application/json',
@@ -193,7 +202,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             response = await fetch(`${defaultBase}/api/v1/getinfo`, {
               method: 'GET',
               credentials: 'include',
-              signal: controller.signal,
+              signal,
               headers: {
                 ...(tokenToSend ? { Authorization: `Bearer ${tokenToSend}` } : {}),
                 'Content-Type': 'application/json',
@@ -226,12 +235,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         return 'unauthenticated';
       }
       console.warn('getinfo transient failure:', response.status, data.reason);
-      return 'error';
+      return 'error' as const;
+      });
     } catch (err) {
       console.error('Failed to fetch user info:', err);
       return 'error';
-    } finally {
-      window.clearTimeout(timeoutId);
     }
   }, [applyAuthenticatedUserInfo]);
 
@@ -339,12 +347,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (result === 'ok') {
         setIsAuthenticated(true);
       } else if (result !== 'unauthenticated') {
-        // Retry verification if transient error
-        setIsLoading(false);
-        result = await verifyUserInfo(preferBearer ? token : null, 2);
-        if (result === 'ok') {
-          setIsAuthenticated(true);
-        }
+        // A failed check is not a logged-out session. Offer an explicit retry
+        // rather than hiding automatic retries behind a login redirect.
+        setSessionCheckError(true);
       }
 
       // A single 401/403 must never drop a working session: a backend that is
@@ -382,20 +387,25 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setUserInfo(null);
       }
       // 'error' → keep whatever we optimistically hydrated (or nothing).
+      setSessionCheckError(result === 'error');
       setIsLoading(false);
     };
 
     // Watchdog: never leave the app stuck on "Checking login details…" if the
     // backend is unreachable or the request never settles.
-    const watchdog = window.setTimeout(() => setIsLoading(false), 16000);
     bootVerifyingRef.current = true;
-    verifyAuth().finally(() => {
+    let active = true;
+    verifyAuth().catch((error) => {
+      console.error('[Auth] Startup session check failed:', error);
+      if (active) setSessionCheckError(true);
+    }).finally(() => {
       bootVerifyingRef.current = false;
-      window.clearTimeout(watchdog);
+      if (active) setIsLoading(false);
     });
+    return () => { active = false; };
     // Only run once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [verificationAttempt]);
 
   // Re-check org on tab focus to detect out-of-band org switches (throttled to 60s)
   useEffect(() => {
@@ -412,16 +422,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       try {
         const token = getSessionToken();
+        const data = await sessionRequest(async (signal) => {
         const response = await fetch(getApiUrl('/api/v1/getinfo'), {
           method: 'GET',
           credentials: 'include',
+          signal,
           headers: {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
             'Content-Type': 'application/json',
           },
         });
-        const data = await response.json();
-        if (response.ok && data.success === true) {
+        const payload = await response.json();
+        return response.ok ? payload : null;
+        });
+        if (data?.success === true) {
           const remoteOrgId = data.active_org?.id;
           const localOrgId = userInfo?.active_org?.id || getTrackedOrgId();
           if (remoteOrgId && localOrgId && remoteOrgId !== localOrgId) {
@@ -695,6 +709,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         login,
         logout,
         isLoading,
+        sessionCheckError,
+        retrySessionCheck,
         refreshUserInfo,
         setActiveOrg,
         orgMismatchWarning,
@@ -729,7 +745,7 @@ export const AuthFallbackProvider = ({ children }: { children: ReactNode }) => {
       userInfo = parsed && typeof parsed === 'object' ? (parsed as UserInfo) : null;
     } catch { userInfo = null; }
     return {
-      isAuthenticated: !!userInfo, sessionToken: null, userInfo, isLoading: false, orgMismatchWarning: false,
+      isAuthenticated: !!userInfo, sessionToken: null, userInfo, isLoading: false, sessionCheckError: false, retrySessionCheck: () => {}, orgMismatchWarning: false,
       login: async () => false, logout: async () => {}, refreshUserInfo: async () => {}, setActiveOrg: async () => {}, dismissOrgMismatch: () => {},
     };
   }, []);

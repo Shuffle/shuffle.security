@@ -68,12 +68,17 @@ import { runSignedInAction } from '../actionAccess';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
+/** What a source tool sends in the overview variant; outcomes list the kinds they handle. */
+export type OverviewSourceKind = 'email' | 'incident' | 'vulnerability';
+
 interface AppNode {
   id: string;
   name: string;
   icon: string;
   hasValidAuth: boolean;
   isActiveOnly: boolean;
+  /** Overview variant only: what this source sends, or what this outcome handles. */
+  routeKinds?: OverviewSourceKind[];
   /** Whether this app matches the highlighted source category */
   isHighlighted?: boolean;
   /** Whether this app is enabled in the workflow (false = greyed out) */
@@ -152,16 +157,10 @@ export interface UsecaseAlluvialDiagramProps extends ShuffleCoreHostProps {
    * Hosts that do not pass it get the regular chart.
    */
   overview?: {
-    /** Outcome names for the right column, top to bottom. */
-    outcomes: string[];
-    /** Column title under the outcomes. */
-    outcomesLabel?: string;
-    /** Incident sources to show (default 2). */
-    incidentSources?: number;
-    /** Vulnerability sources to show (default 1). */
-    vulnerabilitySources?: number;
-    /** Upper bound for the whole left column (default 4). */
-    maxSources?: number;
+    /** Outcomes for the right column, top to bottom, each with the source kinds routed to it. */
+    outcomes: { label: string; kinds: OverviewSourceKind[] }[];
+    /** Left column slots, top to bottom (default: email, incident, incident, vulnerability). */
+    sources?: OverviewSourceKind[];
   };
 }
 
@@ -2014,62 +2013,79 @@ export default function UsecaseAlluvialDiagram({
   // Overview variant: at most a handful of sources, mixing incident and vulnerability tools.
   const overviewSourceApps = useMemo<AppNode[] | null>(() => {
     if (!overview) return null;
-    const incidentCount = overview.incidentSources ?? 2;
-    const vulnCount = overview.vulnerabilitySources ?? 1;
-    const maxSources = overview.maxSources ?? 4;
-    const examples = (): AppNode[] => [
-      ...getSampleApps('siem').slice(0, incidentCount),
-      ...getSampleApps('vulnerabilities').slice(0, vulnCount),
-    ].slice(0, maxSources).map(a => ({ ...a, isHighlighted: true, isEnabled: true }));
+    const slots: OverviewSourceKind[] = overview.sources ?? ['email', 'incident', 'incident', 'vulnerability'];
+    const examples = (): AppNode[] => {
+      const pools: Record<OverviewSourceKind, AppNode[]> = {
+        email: getSampleApps('email'),
+        incident: getSampleApps('siem'),
+        vulnerability: getSampleApps('vulnerabilities'),
+      };
+      const used: Record<OverviewSourceKind, number> = { email: 0, incident: 0, vulnerability: 0 };
+      return slots.flatMap(kind => {
+        const app = pools[kind][used[kind]++];
+        return app ? [{ ...app, isHighlighted: true, isEnabled: true, routeKinds: [kind] }] : [];
+      });
+    };
     if (!isLoggedIn) return examples();
 
-    const isVulnSource = (name: string) =>
-      isVulnScannerApp(name) || matchesCategory(name, 'vulnerabilities') || matchesCategory(name, 'asset_management');
-    const isIncidentSource = (name: string) =>
-      Boolean(ingestAppNames?.has(normalizeAppName(name))) ||
-      matchesCategory(name, 'siem') || matchesCategory(name, 'edr') || matchesCategory(name, 'email');
     const isActive = (name: string) => Boolean(ingestAppNames?.has(normalizeAppName(name)) || vulnAppNames?.has(normalizeAppName(name)));
+    const kindOf = (name: string): OverviewSourceKind | null => {
+      if (isVulnScannerApp(name) || matchesCategory(name, 'vulnerabilities') || matchesCategory(name, 'asset_management')) return 'vulnerability';
+      if (matchesCategory(name, 'email')) return 'email';
+      if (matchesCategory(name, 'siem') || matchesCategory(name, 'edr') || ingestAppNames?.has(normalizeAppName(name))) return 'incident';
+      return null;
+    };
+    // Tools used by the tenant's workflows first, then tools with working credentials.
     const rank = (a: AppNode) => (isActive(a.name) ? 0 : 2) + (a.hasValidAuth ? 0 : 1);
-    const candidates = allApps.filter(a => !isShuffleInternalApp(a.name));
-    const vulnPool = candidates
-      .filter(a => isVulnSource(a.name))
-      .map(a => {
-        const active = Boolean(vulnAppNames?.has(normalizeAppName(a.name)));
-        return { ...a, isHighlighted: active || a.hasValidAuth, isEnabled: active || a.hasValidAuth };
-      })
-      .sort((a, b) => rank(a) - rank(b));
-    const incidentPool = candidates
-      .filter(a => !isVulnSource(a.name) && isIncidentSource(a.name))
-      .map(a => {
-        const active = Boolean(ingestAppNames?.has(normalizeAppName(a.name)));
-        return {
-          ...a,
-          // Connected tools count as flowing here; tools used by the ingest workflow are listed first.
-          isHighlighted: active || a.hasValidAuth,
-          isEnabled: active || a.hasValidAuth,
-          isBlocked: active && Boolean(ingestHealth?.hasProblem),
-          blockReason: ingestHealth?.primaryProblem?.description,
-          actionUrl: ingestHealth?.primaryProblem?.actionUrl,
-        };
-      })
-      .sort((a, b) => rank(a) - rank(b));
-    const picked: AppNode[] = [...incidentPool.slice(0, incidentCount), ...vulnPool.slice(0, vulnCount)];
-    const rest: AppNode[] = [...incidentPool.slice(incidentCount), ...vulnPool.slice(vulnCount)];
-    const result = [...picked, ...rest].slice(0, maxSources);
+    const pools: Record<OverviewSourceKind, AppNode[]> = { email: [], incident: [], vulnerability: [] };
+    for (const a of allApps) {
+      if (isShuffleInternalApp(a.name)) continue;
+      const kind = kindOf(a.name);
+      if (!kind) continue;
+      const flowing = isActive(a.name) || a.hasValidAuth;
+      pools[kind].push({
+        ...a,
+        routeKinds: [kind],
+        isHighlighted: flowing,
+        isEnabled: flowing,
+        ...(kind !== 'vulnerability' && isActive(a.name) && ingestHealth?.hasProblem
+          ? { isBlocked: true, blockReason: ingestHealth.primaryProblem?.description, actionUrl: ingestHealth.primaryProblem?.actionUrl }
+          : {}),
+      });
+    }
+    (Object.keys(pools) as OverviewSourceKind[]).forEach(kind => pools[kind].sort((a, b) => rank(a) - rank(b)));
+    const used: Record<OverviewSourceKind, number> = { email: 0, incident: 0, vulnerability: 0 };
+    const result = slots.flatMap(kind => {
+      const app = pools[kind][used[kind]++];
+      return app ? [app] : [];
+    });
     return result.length > 0 ? result : examples();
   }, [overview, isLoggedIn, allApps, ingestAppNames, vulnAppNames, ingestHealth]);
 
+  // An outcome is live when a flowing source of a kind it handles is on the chart.
   const overviewTargetApps = useMemo<AppNode[] | null>(() => {
-    if (!overview) return null;
-    return overview.outcomes.map((label, i) => ({
+    if (!overview || !overviewSourceApps) return null;
+    const flowingKinds = new Set<OverviewSourceKind>();
+    for (const app of overviewSourceApps) {
+      if (app.isEnabled === false || app.isBlocked) continue;
+      for (const kind of app.routeKinds ?? []) flowingKinds.add(kind);
+    }
+    return overview.outcomes.map((outcome, i) => ({
       id: `outcome-${i}`,
-      name: label,
+      name: outcome.label,
       icon: '',
       hasValidAuth: true,
       isActiveOnly: false,
-      isEnabled: true,
+      routeKinds: outcome.kinds,
+      isEnabled: outcome.kinds.some(kind => flowingKinds.has(kind)),
     }));
-  }, [overview]);
+  }, [overview, overviewSourceApps]);
+
+  // Overview variant: pointing at a source or an outcome keeps only its route lit.
+  const [hoveredKinds, setHoveredKinds] = useState<OverviewSourceKind[] | null>(null);
+  const routeDimmed = (app: object) =>
+    Boolean(overview && hoveredKinds && !((app as AppNode).routeKinds ?? []).some(kind => hoveredKinds.includes(kind)));
+  const routeDimStyle = { opacity: 0.12, transition: 'opacity 0.2s ease' } as const;
 
   const sourceApps = overviewSourceApps ?? baseSourceApps;
   const targetApps = overviewTargetApps ?? baseTargetApps;
@@ -2088,9 +2104,7 @@ export default function UsecaseAlluvialDiagram({
           ? 'Ingestion Sources'
           : (sourceMeta?.label || sourceCategory);
 
-  const targetLabel = overview
-    ? (overview.outcomesLabel ?? '')
-    : isNotificationFlow
+  const targetLabel = isNotificationFlow
     ? 'Notifications'
     : isForwardTicketsFlow
       ? 'Destination'
@@ -2284,6 +2298,7 @@ export default function UsecaseAlluvialDiagram({
                 strokeDasharray={isBlocked ? "5 4" : undefined}
                 strokeWidth={2.5}
                 opacity={isBlocked ? 0.9 : 0.7}
+                style={routeDimmed(app) ? routeDimStyle : undefined}
               />
             );
           })}
@@ -2302,6 +2317,7 @@ export default function UsecaseAlluvialDiagram({
                 strokeDasharray={isBlocked ? "5 4" : undefined}
                 strokeWidth={2.5}
                 opacity={app.isEnabled === false ? 0.2 : (isBlocked ? 0.9 : 0.7)}
+                style={routeDimmed(app) ? routeDimStyle : undefined}
               />
             );
           })}
@@ -2402,7 +2418,7 @@ export default function UsecaseAlluvialDiagram({
             const fromY = getY(i, visibleSourceApps.length);
             const pathD = makePath(leftX + nodeSize / 2 + 4, fromY, centerX - 28, centerY);
             return (
-              <g key={`pl-${i}`}>
+              <g key={`pl-${i}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
                 <circle r="3" fill="hsl(var(--primary))" opacity="0.6" filter="url(#glow)">
                   <animateMotion dur={`${2.5 + i * 0.4}s`} repeatCount="indefinite" path={pathD} />
                 </circle>
@@ -2414,7 +2430,7 @@ export default function UsecaseAlluvialDiagram({
             const toY = getY(i, visibleTargetApps.length);
             const pathD = makePath(fromX, centerY, rightX - nodeSize / 2 - 4, toY);
             return (
-              <g key={`pr-${i}`}>
+              <g key={`pr-${i}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
                 <circle r="3" fill="hsl(var(--primary))" opacity="0.6" filter="url(#glow)">
                   <animateMotion dur={`${2.5 + i * 0.4}s`} repeatCount="indefinite" path={pathD} />
                 </circle>
@@ -2423,6 +2439,7 @@ export default function UsecaseAlluvialDiagram({
           })}
 
           {/* Column labels */}
+          {!overview && (<>
           {!shouldOmitSource && (
             <text x={leftX} y={svgHeight + 16} textAnchor="middle" fill="hsl(var(--muted-foreground))" fontSize="11" fontWeight="600">
               {sourceLabel}
@@ -2431,9 +2448,10 @@ export default function UsecaseAlluvialDiagram({
           <text x={shuffleX} y={svgHeight + 16} textAnchor="middle" fill="hsl(var(--muted-foreground))" fontSize="11" fontWeight="600">
             Shuffle
           </text>
-          <text x={overview ? rightX - nodeSize / 2 : rightX} y={svgHeight + 16} textAnchor={overview ? 'start' : 'middle'} fill="hsl(var(--muted-foreground))" fontSize="11" fontWeight="600">
+          <text x={rightX} y={svgHeight + 16} textAnchor="middle" fill="hsl(var(--muted-foreground))" fontSize="11" fontWeight="600">
             {targetLabel}
           </text>
+          </>)}
         </svg>
 
         {/* Overlay HTML app bubbles */}
@@ -2449,6 +2467,10 @@ export default function UsecaseAlluvialDiagram({
                   top: y - nodeSize / 2,
                   pointerEvents: 'auto',
                 }}
+                {...(overview ? {
+                  onMouseEnter: () => setHoveredKinds((app as AppNode).routeKinds ?? null),
+                  onMouseLeave: () => setHoveredKinds(null),
+                } : {})}
               >
                 <AppBubble
                   app={app}
@@ -2538,7 +2560,11 @@ export default function UsecaseAlluvialDiagram({
                 }}
               >
                 {overview ? (
-                  <Box sx={{ height: nodeSize, display: 'flex', alignItems: 'center', gap: 1, whiteSpace: 'nowrap' }}>
+                  <Box
+                    onMouseEnter={() => setHoveredKinds((app as AppNode).routeKinds ?? null)}
+                    onMouseLeave={() => setHoveredKinds(null)}
+                    sx={{ height: nodeSize, display: 'flex', alignItems: 'center', gap: 1, whiteSpace: 'nowrap', transition: 'opacity 0.2s ease', opacity: routeDimmed(app) ? 0.3 : (isLoggedIn && app.isEnabled === false ? 0.45 : 1) }}
+                  >
                     <Box sx={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, bgcolor: 'hsl(var(--primary))' }} />
                     <Typography sx={{ fontSize: svgWidth < 420 ? 12 : 14, fontWeight: 600, lineHeight: 1.2, color: 'text.primary' }}>
                       {app.name}

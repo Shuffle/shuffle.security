@@ -9,12 +9,20 @@ import { liteClient } from 'algoliasearch/lite';
 import { algoliaDocToItem, DocsLanding, type AlgoliaDocHit, type DocItem } from '@/Shuffle-Core';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
-import UsecaseAlluvialDiagram from '@/Shuffle-Core/views/UsecaseAlluvialDiagram';
+import UsecaseAlluvialDiagram, { type UsecaseAlluvialDiagramProps } from '@/Shuffle-Core/views/UsecaseAlluvialDiagram';
 
 const searchClient = liteClient('JNSS5CFDZZ', '33e4e3564f4f060e96e0531957bed552');
 
-// Response actions shown on the right of the documentation chart.
-const DOCS_CHART_OVERVIEW = { outcomes: ['Isolate host', 'Patch vulnerability', 'Trigger re-scan'], outcomesLabel: 'Response actions' };
+// Documentation chart: which response each kind of source tool is routed to.
+const DOCS_CHART_OVERVIEW: NonNullable<UsecaseAlluvialDiagramProps['overview']> = {
+  sources: ['email', 'incident', 'incident', 'vulnerability'],
+  outcomes: [
+    { label: 'Handle Phishing', kinds: ['email'] },
+    { label: 'Isolate host', kinds: ['incident'] },
+    { label: 'Patch vulnerability', kinds: ['vulnerability'] },
+    { label: 'Trigger re-scan', kinds: ['vulnerability'] },
+  ],
+};
 
 const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecoration: 'none', fontSize: 15, overflowWrap: 'anywhere', '&:hover': { color: 'primary.main', textDecoration: 'underline' } };
 

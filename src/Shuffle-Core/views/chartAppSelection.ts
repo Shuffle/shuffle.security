@@ -13,6 +13,11 @@ interface ChartApp {
   actionUrl?: string;
 }
 
+/** Overview charts display routing, not usecase configuration. */
+export function canModifyChartApps(overview: unknown): boolean {
+  return !overview;
+}
+
 /** Persist selected tools independently from activation/authentication. */
 export function addChartSelection(params: URLSearchParams, side: 'left' | 'right', appName: string): URLSearchParams {
   const next = new URLSearchParams(params);

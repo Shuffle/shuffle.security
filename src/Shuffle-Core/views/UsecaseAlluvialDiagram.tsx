@@ -29,7 +29,7 @@ import { lazyOnOpen } from '../lib/lazyOnOpen';
 
 // The app picker brings app details and authentication with it, so it is fetched apart from this surface.
 const AppSearchDrawer = lazyOnOpen(() => import('./AppSearchDrawer'));
-import { addChartSelection, restoreChartSelections, addSelectedChartApp, canRemoveChartApp, removeGuestChartApp } from './chartAppSelection';
+import { addChartSelection, restoreChartSelections, addSelectedChartApp, canRemoveChartApp, removeGuestChartApp, canModifyChartApps } from './chartAppSelection';
 import { useAppDetailOptional } from '@shuffleio/shuffle-mcps';
 import { getApiUrl, getAuthHeader } from '@shuffleio/shuffle-mcps';
 import type { ShuffleCoreHostProps } from '../types/host-props';
@@ -2483,8 +2483,8 @@ export default function UsecaseAlluvialDiagram({
                   isSample={!isLoggedIn}
                   disabled={app.isEnabled === false}
                   usecaseLabel={usecaseLabel}
-                  onRemoveApp={lockSource || !canRemoveChartApp(app) ? undefined : handleRemoveApp}
-                  onToggleSync={isLoggedIn && (highlightCategory || isVulnFlow) ? handleToggleSync : undefined}
+                  onRemoveApp={!canModifyChartApps(overview) || lockSource || !canRemoveChartApp(app) ? undefined : handleRemoveApp}
+                  onToggleSync={canModifyChartApps(overview) && isLoggedIn && (highlightCategory || isVulnFlow) ? handleToggleSync : undefined}
                   onVisitApp={handleVisitApp}
                   onPrimaryClick={onBubbleClick ? (name, el, s) => !!onBubbleClick({ appName: name, side: s, anchorEl: el }) : undefined}
                   webhookInfo={app.id === 'webhook-ingestion' ? webhookInfo : undefined}

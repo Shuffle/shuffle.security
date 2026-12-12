@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { addChartSelection, restoreChartSelections, addSelectedChartApp, canRemoveChartApp, removeGuestChartApp } from './chartAppSelection';
+import { addChartSelection, restoreChartSelections, addSelectedChartApp, canRemoveChartApp, removeGuestChartApp, canModifyChartApps } from './chartAppSelection';
 
 describe('Alluvial app selection', () => {
+  it('prevents app changes in the documentation overview chart', () => {
+    expect(canModifyChartApps({ outcomes: [{ label: 'Handle Phishing', kinds: ['email'] }] })).toBe(false);
+  });
+
+  it('keeps app changes available in existing charts without an overview', () => {
+    expect(canModifyChartApps(undefined)).toBe(true);
+  });
+
   it('restores manually selected tools after reloading without inventing authentication', () => {
     const params = addChartSelection(new URLSearchParams('flow=siem'), 'left', 'Gmail');
     const reloaded = new URLSearchParams(params.toString());

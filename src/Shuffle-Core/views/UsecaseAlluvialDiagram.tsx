@@ -79,6 +79,7 @@ interface AppNode {
   isActiveOnly: boolean;
   /** Overview variant only: what this source sends, or what this outcome handles. */
   routeKinds?: OverviewSourceKind[];
+  href?: string;
   /** Whether this app matches the highlighted source category */
   isHighlighted?: boolean;
   /** Whether this app is enabled in the workflow (false = greyed out) */
@@ -158,7 +159,9 @@ export interface UsecaseAlluvialDiagramProps extends ShuffleCoreHostProps {
    */
   overview?: {
     /** Outcomes for the right column, top to bottom, each with the source kinds routed to it. */
-    outcomes: { label: string; kinds: OverviewSourceKind[] }[];
+    outcomes: { label: string; kinds: OverviewSourceKind[]; /** Optional page that explains this outcome; makes the label a link. */ href?: string }[];
+    /** Optional in-app navigation for outcome links; without it they are plain links. */
+    onNavigate?: (href: string) => void;
     /** Left column slots, top to bottom (default: email, incident, incident, vulnerability). */
     sources?: OverviewSourceKind[];
   };
@@ -2077,6 +2080,7 @@ export default function UsecaseAlluvialDiagram({
       hasValidAuth: true,
       isActiveOnly: false,
       routeKinds: outcome.kinds,
+      ...(outcome.href ? { href: outcome.href } : {}),
       isEnabled: outcome.kinds.some(kind => flowingKinds.has(kind)),
     }));
   }, [overview, overviewSourceApps]);
@@ -2561,9 +2565,19 @@ export default function UsecaseAlluvialDiagram({
               >
                 {overview ? (
                   <Box
+                    {...((app as AppNode).href ? {
+                      component: 'a' as const,
+                      href: (app as AppNode).href,
+                      onClick: (event: React.MouseEvent) => {
+                        const href = (app as AppNode).href;
+                        if (!href || !overview.onNavigate || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                        event.preventDefault();
+                        overview.onNavigate(href);
+                      },
+                    } : {})}
                     onMouseEnter={() => setHoveredKinds((app as AppNode).routeKinds ?? null)}
                     onMouseLeave={() => setHoveredKinds(null)}
-                    sx={{ height: nodeSize, display: 'flex', alignItems: 'center', gap: 1, whiteSpace: 'nowrap', transition: 'opacity 0.2s ease', opacity: routeDimmed(app) ? 0.3 : (isLoggedIn && app.isEnabled === false ? 0.45 : 1) }}
+                    sx={{ height: nodeSize, display: 'flex', alignItems: 'center', gap: 1, whiteSpace: 'nowrap', textDecoration: 'none', color: 'inherit', ...((app as AppNode).href ? { cursor: 'pointer', '&:hover p, &:focus-visible p': { textDecoration: 'underline' } } : {}), transition: 'opacity 0.2s ease', opacity: routeDimmed(app) ? 0.3 : (isLoggedIn && app.isEnabled === false ? 0.45 : 1) }}
                   >
                     <Box sx={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, bgcolor: 'hsl(var(--primary))' }} />
                     <Typography sx={{ fontSize: svgWidth < 420 ? 12 : 14, fontWeight: 600, lineHeight: 1.2, color: 'text.primary' }}>

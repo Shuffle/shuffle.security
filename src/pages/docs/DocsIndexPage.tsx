@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Box, Button, Container, Drawer, IconButton, TextField, Typography } from '@mui/material';
 import { X as XIcon } from 'lucide-react';
-import { Link } from '@/lib/router-compat';
+import { Link, useNavigate } from '@/lib/router-compat';
 import { LandingNavbar } from '@/components/landing/LandingNavbar';
 import { DocsSidebar, toVisibleDocs } from '@/components/docs/DocsSidebar';
 import { fetchDocsList, getInitialDocsList, getFallbackDocs, type RemoteDocEntry } from '@/components/docs/remoteDocs';
@@ -13,16 +13,15 @@ import UsecaseAlluvialDiagram, { type UsecaseAlluvialDiagramProps } from '@/Shuf
 
 const searchClient = liteClient('JNSS5CFDZZ', '33e4e3564f4f060e96e0531957bed552');
 
-// Documentation chart: which response each kind of source tool is routed to.
-const DOCS_CHART_OVERVIEW: NonNullable<UsecaseAlluvialDiagramProps['overview']> = {
-  sources: ['email', 'incident', 'incident', 'vulnerability'],
-  outcomes: [
-    { label: 'Handle Phishing', kinds: ['email'] },
-    { label: 'Isolate host', kinds: ['incident'] },
-    { label: 'Patch vulnerability', kinds: ['vulnerability'] },
-    { label: 'Trigger scan', kinds: ['vulnerability', 'incident'] },
-  ],
-};
+// Documentation chart: which response each kind of source tool is routed to, and the usecase behind each response.
+// Email can end up in any of the four.
+const DOCS_CHART_OUTCOMES: NonNullable<UsecaseAlluvialDiagramProps['overview']>['outcomes'] = [
+  { label: 'Handle Phishing', kinds: ['email'], href: '/usecases/email_case_management_1' },
+  { label: 'Isolate host', kinds: ['email', 'incident'], href: '/usecases/case_management_edr_1' },
+  { label: 'Patch vulnerability', kinds: ['email', 'vulnerability'], href: '/usecases/asset_management_case_management_vuln_response_1' },
+  { label: 'Trigger scan', kinds: ['email', 'vulnerability', 'incident'], href: '/usecases/vulnerability_ingestion_1' },
+];
+const DOCS_CHART_SOURCES: NonNullable<UsecaseAlluvialDiagramProps['overview']>['sources'] = ['email', 'incident', 'incident', 'vulnerability'];
 
 // Documentation chart width on roomy screens: 100px wider than the chart's built-in default.
 const DOCS_CHART_WIDTH = 640;
@@ -32,6 +31,8 @@ const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecorati
 export default function DocsIndexPage() {
   const themeContext = useTheme();
   const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const chartOverview = useMemo(() => ({ sources: DOCS_CHART_SOURCES, outcomes: DOCS_CHART_OUTCOMES, onNavigate: (href: string) => navigate(href) }), [navigate]);
   // The chart is centered in the content column at a fixed comfortable width, shrinking to fit phones.
   // The slot is tracked through state so measuring starts whenever it mounts, including after a late load.
   const [chartSlot, setChartSlot] = useState<HTMLDivElement | null>(null);
@@ -213,7 +214,7 @@ export default function DocsIndexPage() {
                     highlightCategory="siem"
                     isLoggedIn={isAuthenticated}
                     hideAddControls
-                    overview={DOCS_CHART_OVERVIEW}
+                    overview={chartOverview}
                   />
                 </Box>
               </Box>

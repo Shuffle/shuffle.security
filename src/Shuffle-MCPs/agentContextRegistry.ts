@@ -160,11 +160,7 @@ export const matchRoutePattern = (pattern: string, pathname: string): Record<str
   return params;
 };
 
-/** Checks whether the given pathname is an Agent-specific route that must disable Ask AI */
-export const isAgentRoute = (pathname: string): boolean => {
-  const norm = pathname.toLowerCase().replace(/\/+$/, '') || '/';
-  return norm === '/agents' || norm === '/agent' || norm.startsWith('/agents/') || norm.startsWith('/agent/');
-};
+export { isAgentRoute } from './agentRoutes';
 
 /** Strips composite org prefixes (e.g. orgId::itemId -> itemId) from entity IDs */
 export const formatEntityDisplayId = (rawId?: string): string => {

@@ -7,17 +7,24 @@
  * one highlighted (used when a notification without a URL is clicked).
  */
 
-import { useEffect, useState } from 'react';
-import { NotificationsDrawer, NOTIFICATIONS_OPEN_EVENT } from '@/Shuffle-Core';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { NOTIFICATIONS_OPEN_EVENT } from '@/Shuffle-Core';
 import { useTheme } from '@/context/ThemeContext';
+import { useSideload } from '@/components/lazy/sideload';
 
 type Scope = 'workflows' | 'agents' | 'personal';
 interface OpenContext { executionId?: string; workflowId?: string; scope?: Scope; notificationId?: string }
 
+// Kept out of the first page load: fetched in the background once the page is idle, or at once on first open.
+const loadDrawer = () => import('@/components/lazy/NotificationsDrawer');
+const NotificationsDrawer = lazy(loadDrawer);
+
 const GlobalNotificationsDrawer = () => {
+  const [everOpened, setEverOpened] = useState(false);
   const [open, setOpen] = useState(false);
   const [context, setContext] = useState<OpenContext>({});
   const { resolvedTheme } = useTheme();
+  useSideload(loadDrawer);
 
   useEffect(() => {
     const show = (detail: OpenContext) => {
@@ -27,6 +34,7 @@ const GlobalNotificationsDrawer = () => {
         scope: detail.scope,
         notificationId: detail.notificationId ? String(detail.notificationId) : undefined,
       });
+      setEverOpened(true);
       setOpen(true);
     };
     const handler = (e: Event) => show((e as CustomEvent<OpenContext>).detail || {});
@@ -56,16 +64,20 @@ const GlobalNotificationsDrawer = () => {
     };
   }, []);
 
+  if (!everOpened) return null;
+
   return (
-    <NotificationsDrawer
-      open={open}
-      onClose={() => setOpen(false)}
-      executionId={context.executionId}
-      workflowId={context.workflowId}
-      initialScope={context.scope}
-      highlightId={context.notificationId}
-      theme={resolvedTheme}
-    />
+    <Suspense fallback={null}>
+      <NotificationsDrawer
+        open={open}
+        onClose={() => setOpen(false)}
+        executionId={context.executionId}
+        workflowId={context.workflowId}
+        initialScope={context.scope}
+        highlightId={context.notificationId}
+        theme={resolvedTheme}
+      />
+    </Suspense>
   );
 };
 

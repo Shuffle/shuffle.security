@@ -30,7 +30,10 @@ import AgentIcon from '@/Shuffle-Core/components/AgentIcon';
 import { toast } from 'react-toastify';
 import { API_CONFIG, getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import PopupTextEditor from './PopupTextEditor';
-import AppSearchDrawer from '../views/AppSearchDrawer';
+import { lazyOnOpen } from '../lib/lazyOnOpen';
+
+// The app picker brings app details and authentication with it, so it is fetched apart from this surface.
+const AppSearchDrawer = lazyOnOpen(() => import('../views/AppSearchDrawer'));
 import AiAgentPromptsEditor from '@/Shuffle-Core/components/AiAgentPromptsEditor';
 import { AgentPresets, AGENT_PRESETS, AgentPreset } from '@/Shuffle-Core/components/AgentPresets';
 import { useAuthenticatedApps } from '../useAuthenticatedApps';

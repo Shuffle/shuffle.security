@@ -262,9 +262,9 @@ import {
 } from "@/services/notifications";
 import InlineAgentQuestion from "@/components/agent/InlineAgentQuestion";
 import { useSourceAppImage } from "@/hooks/useSourceAppImage";
-import { AgentExecutionDrawer } from "@/Shuffle-MCPs";
+import { AgentExecutionDrawer } from '@/components/lazy/drawers';
 import { extractPendingAgentQuestions } from "@/Shuffle-MCPs/components/AgentUI";
-import { WorkflowRunExplorerDrawer } from "@/Shuffle-Core";
+import { WorkflowRunExplorerDrawer } from '@/components/lazy/drawers';
 import { IncidentEventsPanel } from "@/components/incidents/IncidentEventsPanel";
 import { loadIncidentEvents } from "@/services/incidentEventsService";
 import type { IncidentEvent } from "@/config/ocsfIncidentSchema";
@@ -356,7 +356,7 @@ import { IncidentSection } from "@/components/incidents/IncidentSection";
 import { useEnrichmentStatus } from "@/hooks/useEnrichmentStatus";
 import { useIsSupport } from "@/hooks/useIsSupport";
 import { useAssignEscalateStatus } from "@/hooks/useAssignEscalateStatus";
-import { AppSearchDrawer } from "@/Shuffle-Core";
+import { AppSearchDrawer } from '@/components/lazy/drawers';
 
 // Per-open guarantee: at least ONE of Email Thread or Timeline must be
 // expanded, otherwise the page looks empty. We respect whichever the user

@@ -2,6 +2,7 @@
  * Dashboard Page — CTA-focused setup guide and dashboard overview.
  */
 
+import { datastoreListPath, normalizeDatastoreList } from '@/Shuffle-Core/datastorePaths';
 import { useSlaControls } from '@/hooks/useSlaControls';
 import { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import {
@@ -432,7 +433,7 @@ const DashboardPage = () => {
     (async () => {
       const results = await Promise.all(orgsToFetch.map(async (org) => {
         try {
-          const url = tenantApiUrl(`/api/v1/orgs/${org.id}/list_cache?category=${encodeURIComponent(DATASTORE_CATEGORIES.INCIDENTS)}&top=50`, org.id, org.region_url);
+          const url = tenantApiUrl(datastoreListPath(org.id, DATASTORE_CATEGORIES.INCIDENTS, 'top=50'), org.id, org.region_url);
           const response = await fetch(url, {
             method: 'GET',
             credentials: 'include',
@@ -440,7 +441,7 @@ const DashboardPage = () => {
           });
           if (!response.ok) return [];
           const data = await response.json();
-          return Array.isArray(data) ? data : (data.keys || data.data || []);
+          return normalizeDatastoreList(data, DATASTORE_CATEGORIES.INCIDENTS, org.id).keys;
         } catch {
           return [];
         }
@@ -466,7 +467,7 @@ const DashboardPage = () => {
           const isVulns = category === DATASTORE_CATEGORIES.VULNERABILITIES || category === 'shuffle-security_vulns' || category === 'shuffle-security_vulnerabilities' || category === 'vulns';
           const url = isVulns
             ? tenantApiUrl('/api/v2/vulns?skip_fields=false&top=50', viewOrgId)
-            : tenantApiUrl(`/api/v1/orgs/${viewOrgId}/list_cache?category=${encodeURIComponent(category)}&top=50`, viewOrgId);
+            : tenantApiUrl(datastoreListPath(viewOrgId, category, 'top=50'), viewOrgId);
           const response = await fetch(url, {
             method: 'GET',
             credentials: 'include',
@@ -474,7 +475,8 @@ const DashboardPage = () => {
           });
           if (!response.ok) return [];
           const data = await response.json();
-          return Array.isArray(data) ? data : (data.keys || data.data || []);
+          if (isVulns) return Array.isArray(data) ? data : (data.keys || data.data || []);
+          return normalizeDatastoreList(data, category, viewOrgId).keys;
         } catch { return []; }
       };
       const [incs, vulns] = await Promise.all([

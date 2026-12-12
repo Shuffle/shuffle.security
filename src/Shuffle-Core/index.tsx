@@ -11,213 +11,38 @@
  * ensuring unified theming and token styles matching Shuffle Security.
  */
 
-import React from "react";
-import {
-  ShuffleCoreThemeProvider,
-  type ShuffleColorMode,
-  type ShuffleTokenStyle,
-  darkTokenStyle,
-  lightTokenStyle,
-  ensureShuffleCoreStyles,
-} from "./components/ShuffleCoreThemeProvider";
+import type { UsecaseDrawerProps } from "./views/Usecases";
+import type { LoginPageProps } from "./views/LoginPage";
+import type { AdminSetupProps } from "./views/AdminSetup";
 
-ensureShuffleCoreStyles();
-import {
-  QueryClient,
-  QueryClientProvider,
-  QueryClientContext,
-} from "@tanstack/react-query";
-import { AuthFallbackProvider } from "@/context/AuthContext";
-import { useSyncHostBaseUrl } from "./useSyncHostBaseUrl";
-
-import UsecasesRaw, {
-  UsecaseDrawer as UsecaseDrawerRaw,
-  type UsecaseDrawerProps,
-  type UsecasesPageProps,
-} from "./views/Usecases";
-import UsecaseAlluvialDiagramRaw from "./views/UsecaseAlluvialDiagram";
-import FormInputRaw from "./views/FormInput";
-import EditWorkflowRaw from "./components/EditWorkflow";
-import RecentWorkflowRaw from "./components/RecentWorkflow";
-import AutomationDashboardRaw from "./components/dashboard/AutomationDashboard";
-import DashboardOverviewRaw from "./components/dashboard/DashboardOverview";
-import AgentsDashboardRaw from "./components/dashboard/AgentsDashboard";
-import VulnerabilitiesDashboardRaw from "./components/dashboard/VulnerabilitiesDashboard";
-import CustomDashboardRaw from "./components/dashboard/CustomDashboard";
-import CombinedDashboardRaw from "./components/dashboard/CombinedDashboard";
-import BillingRaw from "./views/Billing";
-import TenantManagementRaw from "./views/TenantManagement";
-import LoginPageRaw, { type LoginPageProps } from "./views/LoginPage";
-import AdminSetupRaw, { type AdminSetupProps } from "./views/AdminSetup";
-
-/**
- * Wrap a Shuffle-Core surface in the theme provider. Every exported
- * component accepts an optional `theme` prop:
- *   - `"light"` / `"dark"` — pin the subtree to that scheme
- *   - `"system"` — follow the host page's `.dark` class on `<html>`
- *
- * If `theme` is omitted, defaults to `"dark"` (Shuffle's primary surface).
- * Callers can always override by passing `theme="light"` or `theme="system"`.
- *
- * `colorMode` is kept as a legacy alias (`"auto"` == `"system"`). We avoid
- * the name `mode` so we don't collide with component-specific props
- * (e.g. AutomationDashboard's `mode: 'apps' | 'workflows'`).
- */
-export type ShuffleTheme = "light" | "dark" | "system";
-type WithTheme<P> = P & { theme?: ShuffleTheme; colorMode?: ShuffleColorMode; /** Backend base URL. On *.shuffler.io hosts it always wins; on Shuffle Cloud elsewhere only self-hosted URLs are honored. */ globalUrl?: string };
-
-const resolveMode = (
-  theme?: ShuffleTheme,
-  colorMode?: ShuffleColorMode,
-): ShuffleColorMode => {
-  if (theme === "light" || theme === "dark") return theme;
-  if (theme === "system") return "auto";
-  if (colorMode) return colorMode;
-  return "auto";
-};
-
-/**
- * Lazily-created fallback QueryClient. Shuffle-Core hooks use
- * @tanstack/react-query, so standalone consumers (host apps that don't ship
- * their own QueryClientProvider) need one provided by the library itself.
- * We create exactly one and reuse it across all wrapped surfaces.
- */
-let fallbackQueryClient: QueryClient | null = null;
-const getFallbackQueryClient = (): QueryClient => {
-  if (!fallbackQueryClient) {
-    fallbackQueryClient = new QueryClient({
-      defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
-    });
-  }
-  return fallbackQueryClient;
-};
-
-const EnsureQueryClient: React.FC<{ children: React.ReactNode }> = ({
-  children,
-}) => {
-  // If a host QueryClientProvider already exists, reuse it; otherwise install
-  // our own fallback so hooks like useQuery don't blow up.
-  const hostClient = React.useContext(QueryClientContext);
-  if (hostClient) return <>{children}</>;
-  return (
-    <QueryClientProvider client={getFallbackQueryClient()}>
-      {children}
-    </QueryClientProvider>
-  );
-};
-
-const withTheme = <P extends object>(
-  Inner: React.ComponentType<P>,
-  displayName: string,
-) => {
-  const Wrapped: React.FC<WithTheme<P>> = ({ theme, colorMode, ...rest }) => {
-    useSyncHostBaseUrl((rest as any).globalUrl);
-    return (
-    <EnsureQueryClient>
-      <AuthFallbackProvider>
-      <ShuffleCoreThemeProvider mode={resolveMode(theme, colorMode)}>
-        {/* Forward `theme` to the inner component too — internal scoped
-         *  surfaces (e.g. Usecases, UsecaseDrawer) need it for their own
-         *  `.dark` / `.light` class on the scope wrapper, AND composed
-         *  surfaces (CombinedDashboard → UsecaseDrawer) need to pass it
-         *  through. Stripping it broke that chain. */}
-        <Inner {...(rest as P)} theme={theme} colorMode={colorMode} />
-      </ShuffleCoreThemeProvider>
-      </AuthFallbackProvider>
-    </EnsureQueryClient>
-    );
-  };
-  Wrapped.displayName = `ShuffleCore(${displayName})`;
-  return Wrapped;
-};
-
-const withThemeRef = <P extends object, R>(
-  Inner: React.ForwardRefExoticComponent<P & React.RefAttributes<R>>,
-  displayName: string,
-) => {
-  const Wrapped = React.forwardRef<R, WithTheme<P>>(({ theme, colorMode, ...rest }, ref) => {
-    useSyncHostBaseUrl((rest as any).globalUrl);
-    return (
-    <EnsureQueryClient>
-      <AuthFallbackProvider>
-        <ShuffleCoreThemeProvider mode={resolveMode(theme, colorMode)}>
-          <Inner {...(rest as P)} theme={theme} colorMode={colorMode} ref={ref as any} />
-        </ShuffleCoreThemeProvider>
-      </AuthFallbackProvider>
-    </EnsureQueryClient>
-    );
-  });
-  Wrapped.displayName = `ShuffleCore(${displayName})`;
-  return Wrapped as React.ForwardRefExoticComponent<WithTheme<P> & React.RefAttributes<R>>;
-};
-
-export const Usecases = withTheme<UsecasesPageProps>(UsecasesRaw, "Usecases");
-export const UsecaseDrawer = withTheme(UsecaseDrawerRaw, "UsecaseDrawer");
+export type { ShuffleTheme } from "./withTheme";
+export { Usecases } from "./themed/Usecases";
+export { UsecaseDrawer } from "./themed/UsecaseDrawer";
 export type { UsecaseDrawerProps };
-export const UsecaseAlluvialDiagram = withTheme(
-  UsecaseAlluvialDiagramRaw,
-  "UsecaseAlluvialDiagram",
-);
-export const FormInput = withTheme(FormInputRaw, "FormInput");
-export const EditWorkflow = withTheme(EditWorkflowRaw, "EditWorkflow");
-export const RecentWorkflow = withTheme(RecentWorkflowRaw, "RecentWorkflow");
-export const AutomationDashboard = withTheme(
-  AutomationDashboardRaw,
-  "AutomationDashboard",
-);
-export const DashboardOverview = withTheme(
-  DashboardOverviewRaw,
-  "DashboardOverview",
-);
-export const AgentsDashboard = withTheme(AgentsDashboardRaw, "AgentsDashboard");
-export const VulnerabilitiesDashboard = withTheme(
-  VulnerabilitiesDashboardRaw,
-  "VulnerabilitiesDashboard",
-);
-export const CustomDashboard = withTheme(
-  CustomDashboardRaw,
-  "CustomDashboard",
-);
-export const CombinedDashboard = withTheme(
-  CombinedDashboardRaw,
-  "CombinedDashboard",
-);
-export const Billing = withTheme(BillingRaw as any, "Billing");
-export const TenantManagement = withTheme(
-  TenantManagementRaw as any,
-  "TenantManagement",
-);
-export const LoginPage = withTheme<LoginPageProps>(LoginPageRaw, "LoginPage");
-export const AdminSetup = withTheme<AdminSetupProps>(
-  AdminSetupRaw,
-  "AdminSetup",
-);
+export { UsecaseAlluvialDiagram } from "./themed/UsecaseAlluvialDiagram";
+export { FormInput } from "./themed/FormInput";
+export { EditWorkflow } from "./themed/EditWorkflow";
+export { RecentWorkflow } from "./themed/RecentWorkflow";
+export { AutomationDashboard } from "./themed/AutomationDashboard";
+export { DashboardOverview } from "./themed/DashboardOverview";
+export { AgentsDashboard } from "./themed/AgentsDashboard";
+export { VulnerabilitiesDashboard } from "./themed/VulnerabilitiesDashboard";
+export { CustomDashboard } from "./themed/CustomDashboard";
+export { CombinedDashboard } from "./themed/CombinedDashboard";
+export { Billing } from "./themed/Billing";
+export { TenantManagement } from "./themed/TenantManagement";
+export { LoginPage } from "./themed/LoginPage";
+export { AdminSetup } from "./themed/AdminSetup";
 export type { LoginPageProps, AdminSetupProps };
 export type { TenantManagementProps } from "./views/TenantManagement";
 export type { AutomationDashboardProps } from "./components/dashboard/AutomationDashboard";
 export type { AgentsDashboardProps } from "./components/dashboard/AgentsDashboard";
 export type { VulnerabilitiesDashboardProps } from "./components/dashboard/VulnerabilitiesDashboard";
 export type { CustomDashboardProps } from "./components/dashboard/CustomDashboard";
-import {
-  CreateDashboardDialog as CreateDashboardDialogRaw,
-  WidgetEditorDialog as WidgetEditorDialogRaw,
-  DashboardJsonDialog as DashboardJsonDialogRaw,
-  type CreateDashboardDialogProps,
-  type WidgetEditorDialogProps,
-  type DashboardJsonDialogProps,
-} from "./components/dashboard/CustomDashboardEditorDialog";
-export const CreateDashboardDialog = withTheme<CreateDashboardDialogProps>(
-  CreateDashboardDialogRaw,
-  "CreateDashboardDialog",
-);
-export const WidgetEditorDialog = withTheme<WidgetEditorDialogProps>(
-  WidgetEditorDialogRaw,
-  "WidgetEditorDialog",
-);
-export const DashboardJsonDialog = withTheme<DashboardJsonDialogProps>(
-  DashboardJsonDialogRaw,
-  "DashboardJsonDialog",
-);
+import type { CreateDashboardDialogProps, WidgetEditorDialogProps, DashboardJsonDialogProps } from "./components/dashboard/CustomDashboardEditorDialog";
+export { CreateDashboardDialog } from "./themed/CreateDashboardDialog";
+export { WidgetEditorDialog } from "./themed/WidgetEditorDialog";
+export { DashboardJsonDialog } from "./themed/DashboardJsonDialog";
 export type {
   CreateDashboardDialogProps,
   WidgetEditorDialogProps,
@@ -262,13 +87,8 @@ export { AUTOMATION_RANGE_OPTIONS } from "./components/dashboard/AutomationDashb
 // The dashboards use it through CombinedDashboard; any other Shuffle-Core
 // surface or host app can render the picker with its own button and assemble
 // the PDF itself with buildSectionTable + buildReportPdf.
-import ExportReportDialogRaw, {
-  type ExportReportDialogProps,
-} from "./components/dashboard/ExportReportDialog";
-export const ExportReportDialog = withTheme<ExportReportDialogProps>(
-  ExportReportDialogRaw as any,
-  "ExportReportDialog",
-);
+import type { ExportReportDialogProps } from "./components/dashboard/ExportReportDialog";
+export { ExportReportDialog } from "./themed/ExportReportDialog";
 export type { ExportReportDialogProps };
 export { DEFAULT_REPORT_SECTIONS } from "./components/dashboard/ExportReportDialog";
 export {
@@ -299,7 +119,7 @@ export type {
 
 export type { ShuffleCoreHostProps } from "./types/host-props";
 
-export default Usecases;
+export { Usecases as default } from "./themed/Usecases";
 
 export { usePageMeta } from "./usePageMeta";
 export { toast, setToastImpl } from "./toast";
@@ -328,42 +148,21 @@ export { useSyncHostBaseUrl } from "./useSyncHostBaseUrl";
 export { installFetchBreaker, registerProtectedOrigin } from "./fetchBreaker";
 
 // Onboarding flow — shared between Shuffle Core and Shuffle Security.
-import {
-  OnboardingFlow as OnboardingFlowRaw,
-  ProductChoiceStep as ProductChoiceStepRaw,
-} from "./onboarding";
-export const OnboardingFlow = withTheme(OnboardingFlowRaw, "OnboardingFlow");
-export const ProductChoiceStep = withTheme(
-  ProductChoiceStepRaw,
-  "ProductChoiceStep",
-);
+export { OnboardingFlow } from "./themed/OnboardingFlow";
+export { ProductChoiceStep } from "./themed/ProductChoiceStep";
 export type { OnboardingFlowProps, OnboardingProduct } from "./onboarding";
 
 // Add-app modal — shared between Shuffle Core and Shuffle Security.
-import {
-  AddAppDialog as AddAppDialogRaw,
-  AddAppButton as AddAppButtonRaw,
-} from "./components/AddAppDialog";
-export const AddAppDialog = withTheme(AddAppDialogRaw, "AddAppDialog");
-export const AddAppButton = withTheme(AddAppButtonRaw, "AddAppButton");
+export { AddAppDialog } from "./themed/AddAppDialog";
+export { AddAppButton } from "./themed/AddAppButton";
 export type {
   AddAppDialogProps,
   AddAppButtonProps,
 } from "./components/AddAppDialog";
 
 // Workflow run explorer — shared between Shuffle Automation and Shuffle Security.
-import {
-  WorkflowRunExplorer as WorkflowRunExplorerRaw,
-  WorkflowRunExplorerDrawer as WorkflowRunExplorerDrawerRaw,
-} from "./components/WorkflowRunExplorer";
-export const WorkflowRunExplorer = withTheme(
-  WorkflowRunExplorerRaw,
-  "WorkflowRunExplorer",
-);
-export const WorkflowRunExplorerDrawer = withTheme(
-  WorkflowRunExplorerDrawerRaw,
-  "WorkflowRunExplorerDrawer",
-);
+export { WorkflowRunExplorer } from "./themed/WorkflowRunExplorer";
+export { WorkflowRunExplorerDrawer } from "./themed/WorkflowRunExplorerDrawer";
 export type {
   WorkflowRunExplorerProps,
   WorkflowRunExplorerDrawerProps,
@@ -371,33 +170,43 @@ export type {
 } from "./components/WorkflowRunExplorer";
 
 // Category automations dialog — shared between Shuffle Core and Shuffle Security.
-import { CategoryAutomationsDialog as CategoryAutomationsDialogRaw } from "./components/CategoryAutomationsDialog";
-export const CategoryAutomationsDialog = withTheme(
-  CategoryAutomationsDialogRaw,
-  "CategoryAutomationsDialog",
-);
+export { CategoryAutomationsDialog } from "./themed/CategoryAutomationsDialog";
 export type { CategoryAutomationsDialogProps } from "./components/CategoryAutomationsDialog";
 
 // Notifications drawer — usable anywhere in the platform.
-import NotificationsDrawerRaw from "./components/NotificationsDrawer";
-export const NotificationsDrawer = withTheme(
-  NotificationsDrawerRaw,
-  "NotificationsDrawer",
-);
-export { NOTIFICATIONS_OPEN_EVENT } from "./components/NotificationsDrawer";
+export { NotificationsDrawer } from "./themed/NotificationsDrawer";
+export { NOTIFICATIONS_OPEN_EVENT } from "./components/notificationsEvents";
 export type {
   NotificationsDrawerProps,
   ExecutionNotification,
 } from "./components/NotificationsDrawer";
 
-// Unified Search Dialog (Command Palette) — shared between Shuffle Core and Shuffle Security
-import SearchDialogRaw from "./components/SearchDialog";
-export const SearchDialog = withTheme(
-  SearchDialogRaw,
-  "SearchDialog",
-);
+// Docs landing page (content area only; the host supplies navbar/sidebar/links).
+export { DocsLanding } from "./themed/DocsLanding";
+export type {
+  DocsLandingProps,
+  DocsLandingHeroApp,
+} from "./views/docs/DocsLanding";
 export {
-  SEARCH_OPEN_EVENT,
+  DOC_GROUPS,
+  DOC_LABEL_OVERRIDES,
+  START_HERE,
+  getDocGroup,
+  getDocDisplayLabel,
+  groupDocs,
+  normalizeSlug,
+} from "./views/docs/docGroups";
+export type {
+  DocGroupDefinition,
+  DocGroupId,
+  DocListEntry,
+  StartHereCard,
+} from "./views/docs/docGroups";
+
+// Unified Search Dialog (Command Palette) — shared between Shuffle Core and Shuffle Security
+export { SearchDialog } from "./themed/SearchDialog";
+export { SEARCH_OPEN_EVENT } from "./components/searchEvents";
+export {
   BASE_NAV_ITEMS,
   SYNONYM_MAP,
   getSynonymsForQuery,
@@ -419,28 +228,17 @@ export type {
 } from "./components/SearchDialog";
 
 // Official App Store / Google Play badges — use anywhere the mobile app is linked.
-import { AppStoreBadges as AppStoreBadgesRaw } from "./components/AppStoreBadges";
-export const AppStoreBadges = withTheme(AppStoreBadgesRaw, "AppStoreBadges");
+export { AppStoreBadges } from "./themed/AppStoreBadges";
 export type { AppStoreBadgesProps } from "./components/AppStoreBadges";
 
 // Notification settings (device push, critical pager, agent requests, general
 // alerts) + on-call duty menu — usable anywhere in the platform.
-import {
-  PagerNotificationSettings as PagerNotificationSettingsRaw,
-  type PagerNotificationSettingsProps,
-} from "./components/notifications/PagerNotificationSettings";
-export const NotificationSettings = withTheme<PagerNotificationSettingsProps>(
-  PagerNotificationSettingsRaw,
-  "NotificationSettings",
-);
+import type { PagerNotificationSettingsProps } from "./components/notifications/PagerNotificationSettings";
+export { NotificationSettings } from "./themed/NotificationSettings";
 export type { PagerNotificationSettingsProps as NotificationSettingsProps } from "./components/notifications/PagerNotificationSettings";
 
 // On-call scheduling — the schedule manager rendered inside NotificationSettings.
-import { OnCallScheduleManager as OnCallScheduleManagerRaw } from "./components/users/OnCallScheduleManager";
-export const OnCallScheduleManager = withTheme(
-  OnCallScheduleManagerRaw as any,
-  "OnCallScheduleManager",
-);
+export { OnCallScheduleManager } from "./themed/OnCallScheduleManager";
 export { computeDefaultPolicy } from "./components/users/OnCallScheduleManager";
 export type {
   OnCallUser,
@@ -482,32 +280,11 @@ export type {
 } from "./services/notificationDevices";
 
 // OAuth 2.1 authorization consent surface for MCPs and integrations
-import {
-  OAuthAuthorizeView as OAuthAuthorizeViewRaw,
-  type OAuthAuthorizeViewProps,
-  type OAuthScopeDetail,
-  type OrganizationLike,
-  type UserInfoLike,
-} from "./components/oauth/OAuthAuthorizeView";
-import {
-  OAuthConnectionsSettings as OAuthConnectionsSettingsRaw,
-  McpSetupModal as McpSetupModalRaw,
-  type OAuthConnectionsSettingsProps,
-  type OAuthConnectionItem,
-  type McpSetupModalProps,
-} from "./components/oauth/OAuthConnectionsSettings";
-export const OAuthAuthorizeView = withTheme<OAuthAuthorizeViewProps>(
-  OAuthAuthorizeViewRaw,
-  "OAuthAuthorizeView",
-);
-export const OAuthConnectionsSettings = withTheme<OAuthConnectionsSettingsProps>(
-  OAuthConnectionsSettingsRaw,
-  "OAuthConnectionsSettings",
-);
-export const McpSetupModal = withTheme<McpSetupModalProps>(
-  McpSetupModalRaw,
-  "McpSetupModal",
-);
+import type { OAuthAuthorizeViewProps, OAuthScopeDetail, OrganizationLike, UserInfoLike } from "./components/oauth/OAuthAuthorizeView";
+import type { OAuthConnectionsSettingsProps, OAuthConnectionItem, McpSetupModalProps } from "./components/oauth/OAuthConnectionsSettings";
+export { OAuthAuthorizeView } from "./themed/OAuthAuthorizeView";
+export { OAuthConnectionsSettings } from "./themed/OAuthConnectionsSettings";
+export { McpSetupModal } from "./themed/McpSetupModal";
 export type {
   OAuthAuthorizeViewProps,
   OAuthScopeDetail,
@@ -540,40 +317,23 @@ export {
 export type { HandoffOptions } from "./lib/authHandoff";
 
 // Host monitor control and deployment — shared between Shuffle Security and Shuffle Automation
-import {
-  MonitorHostTable as MonitorHostTableRaw,
-  type MonitorHostTableProps,
-} from "./views/monitors/MonitorHostTable";
-export const MonitorHostTable = withTheme<MonitorHostTableProps>(
-  MonitorHostTableRaw,
-  "MonitorHostTable",
-);
+import type { MonitorHostTableProps } from "./views/monitors/MonitorHostTable";
+export { MonitorHostTable } from "./themed/MonitorHostTable";
 export type { MonitorHostTableProps } from "./views/monitors/MonitorHostTable";
-export const HostMonitor = MonitorHostTable;
-export const LocationHostMonitors = MonitorHostTable;
+export {
+  MonitorHostTable as HostMonitor,
+  MonitorHostTable as LocationHostMonitors,
+} from "./themed/MonitorHostTable";
 export type HostMonitorProps = MonitorHostTableProps;
 export type LocationHostMonitorsProps = MonitorHostTableProps;
 
-import {
-  AddHostDialog as AddHostDialogRaw,
-  type AddHostDialogProps,
-  type MonitoringGroupLike,
-} from "./views/monitors/AddHostDialog";
-export const AddHostDialog = withTheme<AddHostDialogProps>(
-  AddHostDialogRaw,
-  "AddHostDialog",
-);
+import type { AddHostDialogProps, MonitoringGroupLike } from "./views/monitors/AddHostDialog";
+export { AddHostDialog } from "./themed/AddHostDialog";
 export type { AddHostDialogProps, MonitoringGroupLike };
 
 // Workflow run debugger — shared between Shuffle Security and Shuffle Automation
-import {
-  WorkflowRunDebugger as WorkflowRunDebuggerRaw,
-  type WorkflowRunDebuggerProps,
-} from "./views/WorkflowRunDebugger";
-export const WorkflowRunDebugger = withTheme<WorkflowRunDebuggerProps>(
-  WorkflowRunDebuggerRaw,
-  "WorkflowRunDebugger",
-);
+import type { WorkflowRunDebuggerProps } from "./views/WorkflowRunDebugger";
+export { WorkflowRunDebugger } from "./themed/WorkflowRunDebugger";
 export type { WorkflowRunDebuggerProps };
 
 // Date & Time pickers — shared zero-dependency date pickers replacing @mui/x-date-pickers
@@ -602,80 +362,73 @@ export {
 } from "./config/usecases";
 
 // Tools, Apps, and Search Drawers — canonical location in Shuffle-Core
-import { ShuffleMCP as ShuffleMCPRaw, type ShuffleMCPHandle } from "./views/ShuffleMCP";
-export const ShuffleMCP = withThemeRef(ShuffleMCPRaw as React.ForwardRefExoticComponent<any>, "ShuffleMCP");
+import type { ShuffleMCPHandle } from "./views/ShuffleMCP";
+export { ShuffleMCP } from "./themed/ShuffleMCP";
 export type { ShuffleMCPHandle };
 
-import AppSearchDrawerRaw, { type AppSearchDrawerProps } from "./views/AppSearchDrawer";
-export const AppSearchDrawer = withTheme<AppSearchDrawerProps>(AppSearchDrawerRaw as any, "AppSearchDrawer");
+import type { AppSearchDrawerProps } from "./views/AppSearchDrawer";
+export { AppSearchDrawer } from "./themed/AppSearchDrawer";
 export type { AppSearchDrawerProps };
 
-import AppDetailDrawerRaw, { type AppDetailDrawerProps, checkAppNameMatch } from "./views/AppDetailDrawer";
-export const AppDetailDrawer = withTheme<AppDetailDrawerProps>(AppDetailDrawerRaw as any, "AppDetailDrawer");
+import { type AppDetailDrawerProps, checkAppNameMatch } from "./views/AppDetailDrawer";
+export { AppDetailDrawer } from "./themed/AppDetailDrawer";
 export { checkAppNameMatch };
 export type { AppDetailDrawerProps };
 
-import AppDetailContentRaw, { type AppDetailContentProps, type AppInfo } from "./views/AppDetailContent";
-export const AppDetailContent = withTheme<AppDetailContentProps>(AppDetailContentRaw as any, "AppDetailContent");
+import type { AppDetailContentProps, AppInfo } from "./views/AppDetailContent";
+export { AppDetailContent } from "./themed/AppDetailContent";
 export type { AppDetailContentProps, AppInfo };
 
-import { AppAuthCard as AppAuthCardRaw, type AppAuthCardProps } from "./components/AppAuthConfig";
-export const AppAuthCard = withTheme<AppAuthCardProps>(AppAuthCardRaw as any, "AppAuthCard");
+export { AppAuthCard } from "./themed/AppAuthCard";
 export * from "./components/AppAuthConfig";
 
-import AppRelatedUsecasesRaw, { type AppRelatedUsecasesProps } from "./components/AppRelatedUsecases";
-export const AppRelatedUsecases = withTheme<AppRelatedUsecasesProps>(AppRelatedUsecasesRaw as any, "AppRelatedUsecases");
+import type { AppRelatedUsecasesProps } from "./components/AppRelatedUsecases";
+export { AppRelatedUsecases } from "./themed/AppRelatedUsecases";
 export type { AppRelatedUsecasesProps };
 
-import AddAppModalRaw, { type AddAppModalProps } from "./components/AddAppModal";
-export const AddAppModal = withTheme<AddAppModalProps>(AddAppModalRaw as any, "AddAppModal");
+import type { AddAppModalProps } from "./components/AddAppModal";
+export { AddAppModal } from "./themed/AddAppModal";
 export type { AddAppModalProps };
 
-import AppTitleHeaderRaw, { type AppTitleHeaderProps } from "./components/AppTitleHeader";
-export const AppTitleHeader = withTheme<AppTitleHeaderProps>(AppTitleHeaderRaw as any, "AppTitleHeader");
+import type { AppTitleHeaderProps } from "./components/AppTitleHeader";
+export { AppTitleHeader } from "./themed/AppTitleHeader";
 export type { AppTitleHeaderProps };
 
-import AppAuthSectionRaw, { type AppAuthSectionProps } from "./components/AppAuthSection";
-export const AppAuthSection = withTheme<AppAuthSectionProps>(AppAuthSectionRaw as any, "AppAuthSection");
+import type { AppAuthSectionProps } from "./components/AppAuthSection";
+export { AppAuthSection } from "./themed/AppAuthSection";
 export type { AppAuthSectionProps };
 
-import TryMcpSectionRaw, { type TryMcpSectionProps } from "./views/TryMcpSection";
-export const TryMcpSection = withTheme<TryMcpSectionProps>(TryMcpSectionRaw as any, "TryMcpSection");
+import type { TryMcpSectionProps } from "./views/TryMcpSection";
+export { TryMcpSection } from "./themed/TryMcpSection";
 export type { TryMcpSectionProps };
 
-import AppMcpChatRaw, { type AppMcpChatProps } from "./views/AppMcpChat";
-export const AppMcpChat = withTheme<AppMcpChatProps>(AppMcpChatRaw as any, "AppMcpChat");
+import type { AppMcpChatProps } from "./views/AppMcpChat";
+export { AppMcpChat } from "./themed/AppMcpChat";
 export type { AppMcpChatProps };
 
-import SingulActionsPreviewRaw, { type SingulActionsPreviewProps } from "./components/SingulActionsPreview";
-export const SingulActionsPreview = withTheme<SingulActionsPreviewProps>(SingulActionsPreviewRaw as any, "SingulActionsPreview");
+import type { SingulActionsPreviewProps } from "./components/SingulActionsPreview";
+export { SingulActionsPreview } from "./themed/SingulActionsPreview";
 export type { SingulActionsPreviewProps };
 
-import ApiCallViewerRaw, { type ApiCallViewerProps } from "./components/ApiCallViewer";
-export const ApiCallViewer = withTheme<ApiCallViewerProps>(ApiCallViewerRaw as any, "ApiCallViewer");
+import type { ApiCallViewerProps } from "./components/ApiCallViewer";
+export { ApiCallViewer } from "./themed/ApiCallViewer";
 export type { ApiCallViewerProps };
 
-import HighlightedFileEditorRaw, {
-  type HighlightedFileEditorProps,
-  type CodeBlockEditorProps,
-  type CodeBlockLanguage,
-  detectCodeLanguage,
-  highlightCodeSnippet,
-} from "./components/HighlightedFileEditor";
-export const HighlightedFileEditor = withTheme<HighlightedFileEditorProps>(HighlightedFileEditorRaw as any, "HighlightedFileEditor");
-export const CodeBlockEditor = HighlightedFileEditor;
+import { type HighlightedFileEditorProps, type CodeBlockEditorProps, type CodeBlockLanguage, detectCodeLanguage, highlightCodeSnippet } from "./components/HighlightedFileEditor";
+export { HighlightedFileEditor } from "./themed/HighlightedFileEditor";
+export { HighlightedFileEditor as CodeBlockEditor } from "./themed/HighlightedFileEditor";
 export { detectCodeLanguage, highlightCodeSnippet };
 export type { HighlightedFileEditorProps, CodeBlockEditorProps, CodeBlockLanguage };
 
-import AiAgentPromptsEditorRaw, { type AiAgentPromptsEditorProps } from "./components/AiAgentPromptsEditor";
-export const AiAgentPromptsEditor = withTheme<AiAgentPromptsEditorProps>(AiAgentPromptsEditorRaw as any, "AiAgentPromptsEditor");
+import type { AiAgentPromptsEditorProps } from "./components/AiAgentPromptsEditor";
+export { AiAgentPromptsEditor } from "./themed/AiAgentPromptsEditor";
 export type { AiAgentPromptsEditorProps };
-import AgentPresetsRaw, { type AgentPresetsProps } from "./components/AgentPresets";
-export const AgentPresets = withTheme<AgentPresetsProps>(AgentPresetsRaw as any, "AgentPresets");
+import type { AgentPresetsProps } from "./components/AgentPresets";
+export { AgentPresets } from "./themed/AgentPresets";
 export { AGENT_PRESETS, type AgentPreset, type AgentPresetsProps } from "./components/AgentPresets";
 export { AppDetailProvider, useAppDetail, useAppDetailOptional, type AppDetailContextType } from "./AppDetailContext";
-import LocalLLMConfigRaw, { type LocalLLMConfigProps } from "./components/LocalLLMConfig";
-export const LocalLLMConfig = withTheme<LocalLLMConfigProps>(LocalLLMConfigRaw as any, "LocalLLMConfig");
+import type { LocalLLMConfigProps } from "./components/LocalLLMConfig";
+export { LocalLLMConfig } from "./themed/LocalLLMConfig";
 export type { LocalLLMConfigProps };
 export { SegmentedControl, type SegmentedControlProps } from "./components/SegmentedControl";
 export { UsageBar, type UsageBarProps } from "./components/UsageBar";
@@ -702,4 +455,4 @@ export {
   darkTokenStyle,
   lightTokenStyle,
   ensureShuffleCoreStyles,
-};
+} from "./components/ShuffleCoreThemeProvider";

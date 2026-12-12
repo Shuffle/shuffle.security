@@ -928,7 +928,9 @@ export const AppSidebar = ({ collapsed, onToggle }: AppSidebarProps) => {
           >
             <MenuItem
               component="a"
-              href="/"
+              href="/?landing=1"
+              target="_blank"
+              rel="noopener"
               selected
               sx={{
                 py: 1.5,
@@ -944,14 +946,8 @@ export const AppSidebar = ({ collapsed, onToggle }: AppSidebarProps) => {
                   backgroundColor: "hsla(var(--primary) / 0.18) !important",
                 },
               }}
-              onClick={(e: React.MouseEvent) => {
-                // Allow ctrl/cmd+click to open in new tab naturally
-                if (!e.ctrlKey && !e.metaKey) {
-                  e.preventDefault();
-                  setToolMenuAnchor(null);
-                  navigate("/");
-                }
-              }}
+              // Opens the landing page in a new tab; "/" alone sends signed-in users back to Incidents.
+              onClick={() => setToolMenuAnchor(null)}
             >
               {brandLogo ? <img src={brandLogo} alt="" width={24} height={24} style={{ borderRadius: 4, objectFit: "contain" }} /> : <ShuffleLogo size={24} color={primaryColor} />}
               <Typography

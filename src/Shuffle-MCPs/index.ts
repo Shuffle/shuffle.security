@@ -6,136 +6,23 @@
 export { safeRandomUUID, uuid, installCryptoRandomUuidPolyfill } from '@/Shuffle-Core/uuid';
 export { copyToClipboard, fallbackCopyToClipboard, installClipboardPolyfill } from '@/Shuffle-MCPs/clipboard';
 import '@/lib/browser-shims';
-import React from 'react';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import {
-  ShuffleMcpThemeProvider,
-  type ShuffleMcpColorMode,
-  type ShuffleMcpThemeProviderProps,
-  type ShuffleTokenStyle,
-  darkTokenStyle,
-  lightTokenStyle,
-  ensureShuffleMcpStyles,
-} from '@/Shuffle-MCPs/ShuffleMcpThemeProvider';
-
-ensureShuffleMcpStyles();
-import { AuthFallbackProvider } from '@/context/AuthContext';
-import { useSyncHostBaseUrl } from '@/Shuffle-Core/useSyncHostBaseUrl';
-
-let _fallbackQueryClient: QueryClient | null = null;
-function getFallbackQueryClient() {
-  if (!_fallbackQueryClient) _fallbackQueryClient = new QueryClient();
-  return _fallbackQueryClient;
-}
-
-const EnsureQueryClient: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  let hasClient = false;
-  try { useQueryClient(); hasClient = true; } catch { /* no provider above */ }
-  if (hasClient) return React.createElement(React.Fragment, null, children);
-  return React.createElement(QueryClientProvider, { client: getFallbackQueryClient() }, children);
-};
-
-/**
- * Every exported component accepts an optional `theme` prop:
- *   - `"light"` / `"dark"` — pin the subtree to that scheme
- *   - `"system"` — follow the host page's `.dark` class on `<html>`
- *
- * If `theme` is omitted, defaults to `"dark"` (Shuffle's primary surface).
- * Callers can always override by passing `theme="light"` or `theme="system"`.
- *
- * `colorMode` is preserved as a legacy alias (`"auto"` == `"system"`).
- */
-export type ShuffleTheme = 'light' | 'dark' | 'system';
-type WithTheme<P> = P & { theme?: ShuffleTheme; colorMode?: ShuffleMcpColorMode; /** Backend base URL. On *.shuffler.io hosts it always wins; on Shuffle Cloud elsewhere only self-hosted URLs are honored. */ globalUrl?: string };
-
-const resolveMode = (theme?: ShuffleTheme, colorMode?: ShuffleMcpColorMode): ShuffleMcpColorMode => {
-  if (theme === 'light' || theme === 'dark') return theme;
-  if (theme === 'system') return 'auto';
-  if (colorMode) return colorMode;
-  return 'auto';
-};
-
-const withMcpTheme = <P extends object>(Inner: React.ComponentType<P>, displayName: string) => {
-  const Wrapped: React.FC<WithTheme<P>> = ({ theme, colorMode, ...rest }) => {
-    useSyncHostBaseUrl((rest as any).globalUrl);
-    return React.createElement(
-      EnsureQueryClient,
-      null,
-      React.createElement(
-        AuthFallbackProvider,
-        null,
-        React.createElement(
-          ShuffleMcpThemeProvider,
-          { mode: resolveMode(theme, colorMode) },
-          React.createElement(Inner as React.ComponentType<any>, { ...(rest as P), theme, colorMode }),
-        ),
-      ),
-    );
-  };
-  Wrapped.displayName = `ShuffleMCPs(${displayName})`;
-  return Wrapped as React.ComponentType<WithTheme<P>>;
-};
-
-const withMcpThemeRef = <P extends object, R>(Inner: React.ForwardRefExoticComponent<P & React.RefAttributes<R>>, displayName: string) => {
-  const Wrapped = React.forwardRef<R, WithTheme<P>>(({ theme, colorMode, ...rest }, ref) => {
-    useSyncHostBaseUrl((rest as any).globalUrl);
-    return React.createElement(
-      EnsureQueryClient,
-      null,
-      React.createElement(
-        AuthFallbackProvider,
-        null,
-        React.createElement(
-          ShuffleMcpThemeProvider,
-          { mode: resolveMode(theme, colorMode) },
-          React.createElement(Inner as React.ComponentType<any>, { ...(rest as P), theme, colorMode, ref }),
-        ),
-      ),
-    );
-  });
-  Wrapped.displayName = `ShuffleMCPs(${displayName})`;
-  return Wrapped as React.ForwardRefExoticComponent<WithTheme<P> & React.RefAttributes<R>>;
-};
-
-import AiAgentPromptsEditorRaw from '@/Shuffle-Core/components/AiAgentPromptsEditor';
-import ShufflePipelinesBannerRaw from '@/Shuffle-Core/components/ShufflePipelinesBanner';
-import AppTitleHeaderRaw from '@/Shuffle-Core/components/AppTitleHeader';
-import AppAuthSectionRaw from '@/Shuffle-Core/components/AppAuthSection';
-import TryMcpSectionRaw from '@/Shuffle-Core/views/TryMcpSection';
-import SingulActionsPreviewRaw from '@/Shuffle-Core/components/SingulActionsPreview';
-import AgentUIRaw, { VERIFIED_BUILTIN_APPS } from '@/Shuffle-MCPs/components/AgentUI';
-import AgentRunDrawerRaw from '@/Shuffle-MCPs/components/AgentRunDrawer';
-import AgentActivityListRaw from '@/Shuffle-MCPs/components/AgentActivityList';
-import AgentExecutionDrawerRaw from '@/Shuffle-MCPs/components/AgentExecutionDrawer';
-import AgentsViewRaw from '@/Shuffle-MCPs/views/AgentsView';
-import AgentRunDiagnosisBannerRaw from '@/Shuffle-MCPs/components/AgentRunDiagnosisBanner';
-import LocalLLMConfigRaw from '@/Shuffle-Core/components/LocalLLMConfig';
-import AskAiButtonRaw from '@/Shuffle-MCPs/components/AskAiButton';
-import AskAiDrawerRaw from '@/Shuffle-MCPs/components/AskAiDrawer';
-import AskAiSidePanelRaw, {
-  ASK_AI_PANEL_WIDTH_STORAGE_KEY,
-  MIN_ASK_AI_PANEL_WIDTH,
-  MAX_ASK_AI_PANEL_WIDTH,
-} from '@/Shuffle-MCPs/components/AskAiSidePanel';
-import AskAiWidgetRaw from '@/Shuffle-MCPs/components/AskAiWidget';
-import ApiCallViewerRaw from '@/Shuffle-Core/components/ApiCallViewer';
-import HighlightedFileEditorRaw from '@/Shuffle-Core/components/HighlightedFileEditor';
-import AgentPresetsRaw from '@/Shuffle-Core/components/AgentPresets';
-
+export type { ShuffleTheme } from '@/Shuffle-MCPs/withMcpTheme';
+import { VERIFIED_BUILTIN_APPS } from '@/Shuffle-MCPs/components/AgentUI';
+import { ASK_AI_PANEL_WIDTH_STORAGE_KEY, MIN_ASK_AI_PANEL_WIDTH, MAX_ASK_AI_PANEL_WIDTH } from '@/Shuffle-MCPs/components/AskAiSidePanel';
 
 export type { ShuffleHostProps } from '@/Shuffle-Core/host-props';
 
-export const AiAgentPromptsEditor = withMcpTheme(AiAgentPromptsEditorRaw as React.ComponentType<any>, 'AiAgentPromptsEditor');
+export { AiAgentPromptsEditor } from "./themed/AiAgentPromptsEditor";
 export type { AiAgentPromptsEditorProps } from '@/Shuffle-Core/components/AiAgentPromptsEditor';
-export const ShufflePipelinesBanner = withMcpTheme(ShufflePipelinesBannerRaw as React.ComponentType<any>, 'ShufflePipelinesBanner');
-export const AppTitleHeader = withMcpTheme(AppTitleHeaderRaw as React.ComponentType<any>, 'AppTitleHeader');
+export { ShufflePipelinesBanner } from "./themed/ShufflePipelinesBanner";
+export { AppTitleHeader } from "./themed/AppTitleHeader";
 export type { AppTitleHeaderProps } from '@/Shuffle-Core/components/AppTitleHeader';
-export const AppAuthSection = withMcpTheme(AppAuthSectionRaw as React.ComponentType<any>, 'AppAuthSection');
+export { AppAuthSection } from "./themed/AppAuthSection";
 export type { AppAuthSectionProps } from '@/Shuffle-Core/components/AppAuthSection';
-export const TryMcpSection = withMcpTheme(TryMcpSectionRaw as React.ComponentType<any>, 'TryMcpSection');
+export { TryMcpSection } from "./themed/TryMcpSection";
 export type { TryMcpSectionProps } from '@/Shuffle-Core/views/TryMcpSection';
-export const SingulActionsPreview = withMcpTheme(SingulActionsPreviewRaw as React.ComponentType<any>, 'SingulActionsPreview');
-export const AgentUI = withMcpTheme(AgentUIRaw as React.ComponentType<any>, 'AgentUI');
+export { SingulActionsPreview } from "./themed/SingulActionsPreview";
+export { AgentUI } from "./themed/AgentUI";
 export type {
   AgentUIProps,
   AgentUIApp,
@@ -147,7 +34,7 @@ export { VERIFIED_BUILTIN_APPS } from '@/Shuffle-MCPs/components/AgentUI';
 // Chat tab: events a host showing the workflow can listen to
 export { AGENT_WORKFLOW_CHANGED_EVENT, AGENT_FOCUS_NODE_EVENT, AGENT_OPEN_EXECUTION_EVENT } from '@/Shuffle-MCPs/agentChat';
 export type { AgentWorkflowChangedDetail, AgentFocusNodeDetail, AgentOpenExecutionDetail } from '@/Shuffle-MCPs/agentChat';
-export const AgentPresets = withMcpTheme(AgentPresetsRaw as React.ComponentType<any>, 'AgentPresets');
+export { AgentPresets } from "./themed/AgentPresets";
 export { AGENT_PRESETS } from '@/Shuffle-Core/components/AgentPresets';
 export type { AgentPreset, AgentPresetsProps } from '@/Shuffle-Core/components/AgentPresets';
 export { AgentPromptPrefixChip } from '@/Shuffle-MCPs/components/AgentPromptPrefixChip';
@@ -158,25 +45,25 @@ export {
   DEFAULT_AGENT_PROMPT_PREFIX,
 } from '@/Shuffle-MCPs/useAgentPromptPrefix';
 export type { UseAgentPromptPrefixOptions } from '@/Shuffle-MCPs/useAgentPromptPrefix';
-export const AgentRunDrawer = withMcpTheme(AgentRunDrawerRaw as React.ComponentType<any>, 'AgentRunDrawer');
+export { AgentRunDrawer } from "./themed/AgentRunDrawer";
 export type { AgentRunDrawerProps, AgentRunDrawerTab } from '@/Shuffle-MCPs/components/AgentRunDrawer';
-export const AskAiButton = withMcpTheme(AskAiButtonRaw as React.ComponentType<any>, 'AskAiButton');
+export { AskAiButton } from "./themed/AskAiButton";
 export type { AskAiButtonProps } from '@/Shuffle-MCPs/components/AskAiButton';
-export const AskAiDrawer = withMcpTheme(AskAiDrawerRaw as React.ComponentType<any>, 'AskAiDrawer');
+export { AskAiDrawer } from "./themed/AskAiDrawer";
 export type { AskAiDrawerProps } from '@/Shuffle-MCPs/components/AskAiDrawer';
-export const AskAiSidePanel = withMcpTheme(AskAiSidePanelRaw as React.ComponentType<any>, 'AskAiSidePanel');
+export { AskAiSidePanel } from "./themed/AskAiSidePanel";
 export type { AskAiSidePanelProps } from '@/Shuffle-MCPs/components/AskAiSidePanel';
 export {
   ASK_AI_PANEL_WIDTH_STORAGE_KEY,
   MIN_ASK_AI_PANEL_WIDTH,
   MAX_ASK_AI_PANEL_WIDTH,
 } from '@/Shuffle-MCPs/components/AskAiSidePanel';
-export const AskAiWidget = withMcpTheme(AskAiWidgetRaw as React.ComponentType<any>, 'AskAiWidget');
+export { AskAiWidget } from "./themed/AskAiWidget";
 export type { AskAiWidgetProps } from '@/Shuffle-MCPs/components/AskAiWidget';
-export const ApiCallViewer = withMcpTheme(ApiCallViewerRaw as React.ComponentType<any>, 'ApiCallViewer');
+export { ApiCallViewer } from "./themed/ApiCallViewer";
 export type { ApiCallViewerProps, ApiCallConfig } from '@/Shuffle-Core/components/ApiCallViewer';
-export const HighlightedFileEditor = withMcpTheme(HighlightedFileEditorRaw as React.ComponentType<any>, 'HighlightedFileEditor');
-export const CodeBlockEditor = HighlightedFileEditor;
+export { HighlightedFileEditor } from "./themed/HighlightedFileEditor";
+export { HighlightedFileEditor as CodeBlockEditor } from "./themed/HighlightedFileEditor";
 export { detectCodeLanguage, highlightCodeSnippet } from '@/Shuffle-Core/components/HighlightedFileEditor';
 export type { HighlightedFileEditorProps, CodeBlockEditorProps, CodeBlockLanguage } from '@/Shuffle-Core/components/HighlightedFileEditor';
 export {
@@ -203,15 +90,15 @@ export type {
   AgentContextApp,
   PageContextChoice,
 } from '@/Shuffle-MCPs/agentContextRegistry';
-export const AgentActivityList = withMcpTheme(AgentActivityListRaw as React.ComponentType<any>, 'AgentActivityList');
+export { AgentActivityList } from "./themed/AgentActivityList";
 export type { AgentActivityListProps } from '@/Shuffle-MCPs/components/AgentActivityList';
-export const AgentExecutionDrawer = withMcpTheme(AgentExecutionDrawerRaw as React.ComponentType<any>, 'AgentExecutionDrawer');
+export { AgentExecutionDrawer } from "./themed/AgentExecutionDrawer";
 export type { AgentExecutionDrawerProps } from '@/Shuffle-MCPs/components/AgentExecutionDrawer';
-export const AgentsView = withMcpTheme(AgentsViewRaw as React.ComponentType<any>, 'AgentsView');
-export default AgentsView;
+export { AgentsView } from "./themed/AgentsView";
+export { AgentsView as default } from "./themed/AgentsView";
 export type { AgentsViewProps } from '@/Shuffle-MCPs/views/AgentsView';
-export const AgentRunDiagnosisBanner = withMcpTheme(AgentRunDiagnosisBannerRaw as React.ComponentType<any>, 'AgentRunDiagnosisBanner');
-export const LocalLLMConfig = withMcpTheme(LocalLLMConfigRaw as React.ComponentType<any>, 'LocalLLMConfig');
+export { AgentRunDiagnosisBanner } from "./themed/AgentRunDiagnosisBanner";
+export { LocalLLMConfig } from "./themed/LocalLLMConfig";
 export type { LocalLLMConfigProps, AgentLocalModel, LocalLLMTestResult } from '@/Shuffle-Core/components/LocalLLMConfig';
 export { useAppAuthFlow } from '@/Shuffle-Core/useAppAuthFlow';
 export {
@@ -371,5 +258,4 @@ export {
   darkTokenStyle,
   lightTokenStyle,
   ensureShuffleMcpStyles,
-};
-
+} from '@/Shuffle-MCPs/ShuffleMcpThemeProvider';

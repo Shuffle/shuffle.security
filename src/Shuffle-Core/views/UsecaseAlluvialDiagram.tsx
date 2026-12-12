@@ -25,7 +25,10 @@ import {
   Power,
   PowerOff,
 } from 'lucide-react';
-import AppSearchDrawer from './AppSearchDrawer';
+import { lazyOnOpen } from '../lib/lazyOnOpen';
+
+// The app picker brings app details and authentication with it, so it is fetched apart from this surface.
+const AppSearchDrawer = lazyOnOpen(() => import('./AppSearchDrawer'));
 import { addChartSelection, restoreChartSelections, addSelectedChartApp, canRemoveChartApp, removeGuestChartApp } from './chartAppSelection';
 import { useAppDetailOptional } from '@shuffleio/shuffle-mcps';
 import { getApiUrl, getAuthHeader } from '@shuffleio/shuffle-mcps';
@@ -65,12 +68,18 @@ import { runSignedInAction } from '../actionAccess';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
+/** What a source tool sends in the overview variant; outcomes list the kinds they handle. */
+export type OverviewSourceKind = 'email' | 'incident' | 'vulnerability';
+
 interface AppNode {
   id: string;
   name: string;
   icon: string;
   hasValidAuth: boolean;
   isActiveOnly: boolean;
+  /** Overview variant only: what this source sends, or what this outcome handles. */
+  routeKinds?: OverviewSourceKind[];
+  href?: string;
   /** Whether this app matches the highlighted source category */
   isHighlighted?: boolean;
   /** Whether this app is enabled in the workflow (false = greyed out) */
@@ -132,6 +141,30 @@ export interface UsecaseAlluvialDiagramProps extends ShuffleCoreHostProps {
   onAddTool?: (side: 'left' | 'right') => boolean;
   /** Optional pre-fetched workflows list to avoid redundant API round-trips */
   workflows?: any[];
+  /**
+   * If true, the '+' add-tool controls under both columns are not rendered,
+   * for display-only placements. Defaults to false, so existing hosts keep them.
+   */
+  hideAddControls?: boolean;
+  /**
+   * Optional chart width in pixels, for hosts that give the chart more room
+   * than the default. Ignored for the two-stage (no source) layout.
+   */
+  chartWidth?: number;
+  /**
+   * Opt-in overview variant: the left column shows a small mix of the tenant's
+   * incident and vulnerability sources (examples when signed out), and the
+   * right column shows named outcomes as text instead of destination apps.
+   * Hosts that do not pass it get the regular chart.
+   */
+  overview?: {
+    /** Outcomes for the right column, top to bottom, each with the source kinds routed to it. */
+    outcomes: { label: string; kinds: OverviewSourceKind[]; /** Optional page that explains this outcome; makes the label a link. */ href?: string }[];
+    /** Optional in-app navigation for outcome links; without it they are plain links. */
+    onNavigate?: (href: string) => void;
+    /** Left column slots, top to bottom (default: email, incident, incident, vulnerability). */
+    sources?: OverviewSourceKind[];
+  };
 }
 
 // ── Pattern matchers ───────────────────────────────────────────────────────────
@@ -1063,6 +1096,9 @@ export default function UsecaseAlluvialDiagram({
   onBubbleClick,
   onAddTool,
   workflows: initialWorkflows,
+  hideAddControls = false,
+  chartWidth,
+  overview,
 }: UsecaseAlluvialDiagramProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   // isLoggedIn comes from props (host injects); defaults to false.
@@ -1755,7 +1791,7 @@ export default function UsecaseAlluvialDiagram({
   // If shouldOmitSource is true (e.g. Notifications), omit the left column entirely.
   // If lockSource is true, Shuffle/Cases is fixed as the only source node (cannot be changed).
   // Otherwise if highlightCategory is set, show ingest workflow apps with highlighting.
-  const sourceApps = useMemo(() => {
+  const baseSourceApps = useMemo(() => {
     if (shouldOmitSource) {
       return [];
     }
@@ -1874,7 +1910,7 @@ export default function UsecaseAlluvialDiagram({
   }, [manualSourceApps, allApps, sourceCategory, highlightCategory, ingestAppNames, vulnAppNames, isVulnFlow, isLoggedIn, guestSourceNames, guestAppIcons, hiddenApps, webhookNode, lockSource, shouldOmitSource, isForwardTicketsFlow, usecaseLabel, ingestHealth, forwardHealth]);
 
   // Target/destination apps: user-selectable
-  const targetApps = useMemo(() => {
+  const baseTargetApps = useMemo(() => {
     if (!isLoggedIn) {
       const samples = getSampleApps(targetCategory);
       // Add guest-selected apps from URL
@@ -1977,6 +2013,87 @@ export default function UsecaseAlluvialDiagram({
     return matched;
   }, [allApps, targetCategory, forwardAppNames, notificationAppNames, notificationWfEnabled, isNotificationFlow, isForwardTicketsFlow, isForwardTicketsContext, isLoggedIn, guestDestNames, guestAppIcons, hiddenApps, manualDestApps, notifHealth, forwardHealth]);
 
+  // Overview variant: at most a handful of sources, mixing incident and vulnerability tools.
+  const overviewSourceApps = useMemo<AppNode[] | null>(() => {
+    if (!overview) return null;
+    const slots: OverviewSourceKind[] = overview.sources ?? ['email', 'incident', 'incident', 'vulnerability'];
+    const examples = (): AppNode[] => {
+      const pools: Record<OverviewSourceKind, AppNode[]> = {
+        email: getSampleApps('email'),
+        incident: getSampleApps('siem'),
+        vulnerability: getSampleApps('vulnerabilities'),
+      };
+      const used: Record<OverviewSourceKind, number> = { email: 0, incident: 0, vulnerability: 0 };
+      return slots.flatMap(kind => {
+        const app = pools[kind][used[kind]++];
+        return app ? [{ ...app, isHighlighted: true, isEnabled: true, routeKinds: [kind] }] : [];
+      });
+    };
+    if (!isLoggedIn) return examples();
+
+    const isActive = (name: string) => Boolean(ingestAppNames?.has(normalizeAppName(name)) || vulnAppNames?.has(normalizeAppName(name)));
+    const kindOf = (name: string): OverviewSourceKind | null => {
+      if (isVulnScannerApp(name) || matchesCategory(name, 'vulnerabilities') || matchesCategory(name, 'asset_management')) return 'vulnerability';
+      if (matchesCategory(name, 'email')) return 'email';
+      if (matchesCategory(name, 'siem') || matchesCategory(name, 'edr') || ingestAppNames?.has(normalizeAppName(name))) return 'incident';
+      return null;
+    };
+    // Tools used by the tenant's workflows first, then tools with working credentials.
+    const rank = (a: AppNode) => (isActive(a.name) ? 0 : 2) + (a.hasValidAuth ? 0 : 1);
+    const pools: Record<OverviewSourceKind, AppNode[]> = { email: [], incident: [], vulnerability: [] };
+    for (const a of allApps) {
+      if (isShuffleInternalApp(a.name)) continue;
+      const kind = kindOf(a.name);
+      if (!kind) continue;
+      const flowing = isActive(a.name) || a.hasValidAuth;
+      pools[kind].push({
+        ...a,
+        routeKinds: [kind],
+        isHighlighted: flowing,
+        isEnabled: flowing,
+        ...(kind !== 'vulnerability' && isActive(a.name) && ingestHealth?.hasProblem
+          ? { isBlocked: true, blockReason: ingestHealth.primaryProblem?.description, actionUrl: ingestHealth.primaryProblem?.actionUrl }
+          : {}),
+      });
+    }
+    (Object.keys(pools) as OverviewSourceKind[]).forEach(kind => pools[kind].sort((a, b) => rank(a) - rank(b)));
+    const used: Record<OverviewSourceKind, number> = { email: 0, incident: 0, vulnerability: 0 };
+    const result = slots.flatMap(kind => {
+      const app = pools[kind][used[kind]++];
+      return app ? [app] : [];
+    });
+    return result.length > 0 ? result : examples();
+  }, [overview, isLoggedIn, allApps, ingestAppNames, vulnAppNames, ingestHealth]);
+
+  // An outcome is live when a flowing source of a kind it handles is on the chart.
+  const overviewTargetApps = useMemo<AppNode[] | null>(() => {
+    if (!overview || !overviewSourceApps) return null;
+    const flowingKinds = new Set<OverviewSourceKind>();
+    for (const app of overviewSourceApps) {
+      if (app.isEnabled === false || app.isBlocked) continue;
+      for (const kind of app.routeKinds ?? []) flowingKinds.add(kind);
+    }
+    return overview.outcomes.map((outcome, i) => ({
+      id: `outcome-${i}`,
+      name: outcome.label,
+      icon: '',
+      hasValidAuth: true,
+      isActiveOnly: false,
+      routeKinds: outcome.kinds,
+      ...(outcome.href ? { href: outcome.href } : {}),
+      isEnabled: outcome.kinds.some(kind => flowingKinds.has(kind)),
+    }));
+  }, [overview, overviewSourceApps]);
+
+  // Overview variant: pointing at a source or an outcome keeps only its route lit.
+  const [hoveredKinds, setHoveredKinds] = useState<OverviewSourceKind[] | null>(null);
+  const routeDimmed = (app: object) =>
+    Boolean(overview && hoveredKinds && !((app as AppNode).routeKinds ?? []).some(kind => hoveredKinds.includes(kind)));
+  const routeDimStyle = { opacity: 0.12, transition: 'opacity 0.2s ease' } as const;
+
+  const sourceApps = overviewSourceApps ?? baseSourceApps;
+  const targetApps = overviewTargetApps ?? baseTargetApps;
+
   const sourceMeta = TOOL_CATEGORIES.find(c => c.id === sourceCategory);
   const targetMeta = TOOL_CATEGORIES.find(c => c.id === targetCategory);
 
@@ -2022,7 +2139,7 @@ export default function UsecaseAlluvialDiagram({
   const colWidth = 80;
   const svgPadding = 20;
   const rowGap = 16;
-  const addButtonSpace = 48; // space for the + button below apps
+  const addButtonSpace = hideAddControls ? 0 : 48; // space for the + button below apps
   const showMoreSpace = (hasMoreLeft || hasMoreRight) ? 36 : 0;
 
   const maxNodes = shouldOmitSource
@@ -2030,12 +2147,15 @@ export default function UsecaseAlluvialDiagram({
     : Math.max(visibleSourceApps.length, visibleTargetApps.length, 1);
   const colHeight = maxNodes * (nodeSize + rowGap) - rowGap;
   const svgHeight = colHeight + svgPadding * 2 + 40 + addButtonSpace + showMoreSpace;
-  const svgWidth = shouldOmitSource ? 420 : (colWidth * 3 + 300);
+  const svgWidth = shouldOmitSource ? 420 : (chartWidth && chartWidth > 0 ? Math.max(280, Math.round(chartWidth)) : (colWidth * 3 + 300));
 
   const leftX = svgPadding + nodeSize / 2;
-  const shuffleX = shouldOmitSource ? (svgPadding + 44) : (svgWidth / 2);
-  const centerX = shouldOmitSource ? shuffleX : (svgWidth / 2);
-  const rightX = svgWidth - svgPadding - nodeSize / 2;
+  // Overview outcomes are text, so the right column starts further in and the hub sits between the columns.
+  const outcomeTextWidth = svgWidth < 420 ? 112 : 150;
+  const rightX = overview ? svgWidth - outcomeTextWidth : svgWidth - svgPadding - nodeSize / 2;
+  const hubX = overview ? (leftX + rightX) / 2 : svgWidth / 2;
+  const shuffleX = shouldOmitSource ? (svgPadding + 44) : hubX;
+  const centerX = shouldOmitSource ? shuffleX : hubX;
 
   const centerY = (svgHeight - 30 - showMoreSpace) / 2;
   const fromX = shouldOmitSource ? (shuffleX + 28) : (centerX + 28);
@@ -2182,6 +2302,7 @@ export default function UsecaseAlluvialDiagram({
                 strokeDasharray={isBlocked ? "5 4" : undefined}
                 strokeWidth={2.5}
                 opacity={isBlocked ? 0.9 : 0.7}
+                style={routeDimmed(app) ? routeDimStyle : undefined}
               />
             );
           })}
@@ -2200,6 +2321,7 @@ export default function UsecaseAlluvialDiagram({
                 strokeDasharray={isBlocked ? "5 4" : undefined}
                 strokeWidth={2.5}
                 opacity={app.isEnabled === false ? 0.2 : (isBlocked ? 0.9 : 0.7)}
+                style={routeDimmed(app) ? routeDimStyle : undefined}
               />
             );
           })}
@@ -2300,7 +2422,7 @@ export default function UsecaseAlluvialDiagram({
             const fromY = getY(i, visibleSourceApps.length);
             const pathD = makePath(leftX + nodeSize / 2 + 4, fromY, centerX - 28, centerY);
             return (
-              <g key={`pl-${i}`}>
+              <g key={`pl-${i}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
                 <circle r="3" fill="hsl(var(--primary))" opacity="0.6" filter="url(#glow)">
                   <animateMotion dur={`${2.5 + i * 0.4}s`} repeatCount="indefinite" path={pathD} />
                 </circle>
@@ -2312,7 +2434,7 @@ export default function UsecaseAlluvialDiagram({
             const toY = getY(i, visibleTargetApps.length);
             const pathD = makePath(fromX, centerY, rightX - nodeSize / 2 - 4, toY);
             return (
-              <g key={`pr-${i}`}>
+              <g key={`pr-${i}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
                 <circle r="3" fill="hsl(var(--primary))" opacity="0.6" filter="url(#glow)">
                   <animateMotion dur={`${2.5 + i * 0.4}s`} repeatCount="indefinite" path={pathD} />
                 </circle>
@@ -2321,6 +2443,7 @@ export default function UsecaseAlluvialDiagram({
           })}
 
           {/* Column labels */}
+          {!overview && (<>
           {!shouldOmitSource && (
             <text x={leftX} y={svgHeight + 16} textAnchor="middle" fill="hsl(var(--muted-foreground))" fontSize="11" fontWeight="600">
               {sourceLabel}
@@ -2332,6 +2455,7 @@ export default function UsecaseAlluvialDiagram({
           <text x={rightX} y={svgHeight + 16} textAnchor="middle" fill="hsl(var(--muted-foreground))" fontSize="11" fontWeight="600">
             {targetLabel}
           </text>
+          </>)}
         </svg>
 
         {/* Overlay HTML app bubbles */}
@@ -2347,6 +2471,10 @@ export default function UsecaseAlluvialDiagram({
                   top: y - nodeSize / 2,
                   pointerEvents: 'auto',
                 }}
+                {...(overview ? {
+                  onMouseEnter: () => setHoveredKinds((app as AppNode).routeKinds ?? null),
+                  onMouseLeave: () => setHoveredKinds(null),
+                } : {})}
               >
                 <AppBubble
                   app={app}
@@ -2435,6 +2563,28 @@ export default function UsecaseAlluvialDiagram({
                   pointerEvents: 'auto',
                 }}
               >
+                {overview ? (
+                  <Box
+                    {...((app as AppNode).href ? {
+                      component: 'a' as const,
+                      href: (app as AppNode).href,
+                      onClick: (event: React.MouseEvent) => {
+                        const href = (app as AppNode).href;
+                        if (!href || !overview.onNavigate || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                        event.preventDefault();
+                        overview.onNavigate(href);
+                      },
+                    } : {})}
+                    onMouseEnter={() => setHoveredKinds((app as AppNode).routeKinds ?? null)}
+                    onMouseLeave={() => setHoveredKinds(null)}
+                    sx={{ height: nodeSize, display: 'flex', alignItems: 'center', gap: 1, whiteSpace: 'nowrap', textDecoration: 'none', color: 'inherit', ...((app as AppNode).href ? { cursor: 'pointer', '&:hover p, &:focus-visible p': { textDecoration: 'underline' } } : {}), transition: 'opacity 0.2s ease', opacity: routeDimmed(app) ? 0.3 : (isLoggedIn && app.isEnabled === false ? 0.45 : 1) }}
+                  >
+                    <Box sx={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, bgcolor: 'hsl(var(--primary))' }} />
+                    <Typography sx={{ fontSize: svgWidth < 420 ? 12 : 14, fontWeight: 600, lineHeight: 1.2, color: 'text.primary' }}>
+                      {app.name}
+                    </Typography>
+                  </Box>
+                ) : (
                 <AppBubble
                   app={app}
                   size={nodeSize}
@@ -2448,6 +2598,7 @@ export default function UsecaseAlluvialDiagram({
                   onPrimaryClick={onBubbleClick ? (name, el, s) => !!onBubbleClick({ appName: name, side: s, anchorEl: el }) : undefined}
                   isNotification={isNotificationFlow}
                 />
+                )}
               </Box>
             );
           })}
@@ -2494,7 +2645,7 @@ export default function UsecaseAlluvialDiagram({
           )}
 
           {/* Show source tools button */}
-          {!shouldOmitSource && !lockSource && (
+          {!hideAddControls && !shouldOmitSource && !lockSource && (
             <Box
               sx={{
                 position: 'absolute',
@@ -2598,6 +2749,7 @@ export default function UsecaseAlluvialDiagram({
           )}
 
           {/* Add destination tool button */}
+          {!hideAddControls && (
           <Box
             sx={{
               position: 'absolute',
@@ -2626,6 +2778,7 @@ export default function UsecaseAlluvialDiagram({
               </IconButton>
             </Tooltip>
           </Box>
+          )}
         </Box>
       </Box>
 

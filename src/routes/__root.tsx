@@ -1,6 +1,6 @@
 import "@/lib/crypto-polyfill";
 import "@/lib/browser-shims";
-import { useState, Suspense, useEffect, useMemo, type ReactNode } from "react";
+import { useState, Suspense, lazy, useEffect, useMemo, type ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -29,10 +29,8 @@ import { reportLovableError } from "@/lib/lovable-error-reporting";
 import ExternalLinkConfirmDialog from "@/components/common/ExternalLinkConfirmDialog";
 import { ScrollToTop } from "@/components/ScrollToTop";
 import { DemoProvider } from "@/context/DemoContext";
-import { DemoTourDrawer } from "@/components/demo/DemoTourDrawer";
-import { DemoSpotlight } from "@/components/demo/DemoSpotlight";
-import { DemoCompletionWatcher } from "@/components/demo/DemoCompletionWatcher";
-import { DemoResumePill } from "@/components/demo/DemoResumePill";
+import { useDemo } from "@/context/demoContextObject";
+import { useIdleReady } from "@/components/lazy/useIdleReady";
 import GlobalAgentDrawer from "@/components/agent/GlobalAgentDrawer";
 import GlobalWorkflowRunDrawer from "@/components/agent/GlobalWorkflowRunDrawer";
 import GlobalNotificationsDrawer from "@/components/notifications/GlobalNotificationsDrawer";
@@ -222,6 +220,20 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+// The demo tour UI is fetched once the page is idle, or at once while a tour is in progress.
+const DemoTourLayer = lazy(() => import("@/components/demo/DemoTourLayer"));
+
+function DeferredDemoTour() {
+  const { drawerOpen, wasStarted } = useDemo();
+  const ready = useIdleReady(drawerOpen || wasStarted);
+  if (!ready) return null;
+  return (
+    <Suspense fallback={null}>
+      <DemoTourLayer />
+    </Suspense>
+  );
+}
+
 function AuthenticatedDrawers() {
   const auth = useOptionalAuth();
   if (!auth?.isAuthenticated) return null;
@@ -230,10 +242,7 @@ function AuthenticatedDrawers() {
     <>
       <GlobalWorkflowRunDrawer />
       <GlobalNotificationsDrawer />
-      <DemoTourDrawer />
-      <DemoSpotlight />
-      <DemoCompletionWatcher />
-      <DemoResumePill />
+      <DeferredDemoTour />
     </>
   );
 }

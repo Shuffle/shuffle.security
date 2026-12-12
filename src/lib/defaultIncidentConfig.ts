@@ -1,3 +1,4 @@
+import { datastoreInfoPath, INCIDENTS_CATEGORY } from '@/Shuffle-Core/datastorePaths';
 import { getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { CategoryConfig, DATASTORE_CATEGORIES } from '@/Shuffle-Core/datastore';
 
@@ -26,9 +27,7 @@ export const getActiveOrgId = (): string | null => {
 export const fetchIncidentsCategoryConfig = async (): Promise<CategoryConfig | null> => {
   const orgId = getActiveOrgId();
   if (!orgId) return null;
-  const url = getApiUrl(
-    `/api/v1/orgs/${orgId}/list_cache?category=${encodeURIComponent(DATASTORE_CATEGORIES.INCIDENTS)}&top=1`,
-  );
+  const url = getApiUrl(datastoreInfoPath(orgId, INCIDENTS_CATEGORY, 'top=1'));
   const res = await fetch(url, { credentials: 'include', headers: { ...getAuthHeader() } });
   if (!res.ok) throw new Error(`list_cache responded with ${res.status}`);
   const data = await res.json();

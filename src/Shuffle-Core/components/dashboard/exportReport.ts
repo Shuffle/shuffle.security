@@ -7,7 +7,8 @@
  * API on demand during generation and rendered as a paginated table, scoped
  * to the chosen time range where the data carries a timestamp.
  */
-import { jsPDF } from 'jspdf';
+import { datastoreListPath, isCategoryListPath, normalizeDatastoreList, categoryOfReadPath } from '../../datastorePaths';
+import type { jsPDF } from 'jspdf';
 import { getApiUrl, getAuthHeader } from '../../api';
 
 export type ReportSectionId =
@@ -118,8 +119,17 @@ const fetchDatastoreList = async (basePath: string, maxPages = 20): Promise<any[
   let cursor = '';
   for (let i = 0; i < maxPages; i++) {
     const sep = basePath.includes('?') ? '&' : '?';
-    const data = await fetchJson(cursor ? `${basePath}${sep}cursor=${encodeURIComponent(cursor)}` : basePath);
-    const list = Array.isArray(data) ? data : (data?.keys || data?.data || []);
+    let data: any;
+    try {
+      data = await fetchJson(cursor ? `${basePath}${sep}cursor=${encodeURIComponent(cursor)}` : basePath);
+    } catch (error) {
+      // A /api/v2 list answers 404 when there is nothing stored.
+      if (isCategoryListPath(basePath) && String(error).includes('(404)')) break;
+      throw error;
+    }
+    const list = isCategoryListPath(basePath)
+      ? normalizeDatastoreList(data, categoryOfReadPath(basePath.split('?')[0] || '') || '').keys
+      : (Array.isArray(data) ? data : (data?.keys || data?.data || []));
     out.push(...list);
     const next = !Array.isArray(data) ? data?.cursor : '';
     if (!next || next === cursor || list.length === 0) break;
@@ -176,7 +186,7 @@ export const buildSectionTable = async (id: ReportSectionId, ctx: ReportContext)
       };
     }
     case 'incidents': {
-      const items = await fetchDatastoreList(`/api/v1/orgs/${encodeURIComponent(ctx.orgId || org.id || '')}/list_cache?category=${encodeURIComponent(ctx.incidentsCategory)}&top=50`, 40);
+      const items = await fetchDatastoreList(datastoreListPath(encodeURIComponent(ctx.orgId || org.id || ''), ctx.incidentsCategory, 'top=50'), 40);
       const seen = new Set<string>();
       const rows: { ms: number; row: string[] }[] = [];
       for (const item of items) {
@@ -439,7 +449,9 @@ export const buildReportPdf = async ({
   tables,
   filename,
 }: ReportPdfOptions): Promise<void> => {
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  // The PDF writer is fetched when a report is built, not with the page.
+  const { jsPDF: JsPdf } = await import('jspdf');
+  const pdf = new JsPdf({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
 

@@ -66,6 +66,25 @@ const readTs = (raw: any): number => {
 const CHECK_COOLDOWN_MS = 20_000;
 const MAX_THREAD_GROUPS_PER_PASS = 3;
 
+// A sibling that was loaded and found not mergeable (closed, already merged,
+// deliberately unmerged) is not downloaded again on every pass. A long thread
+// of closed emails otherwise reloads every one of them each time the list
+// refreshes. Kept for the session of the page, per primary.
+const SIBLING_SKIP_MS = 10 * 60_000;
+const skippedSiblings = new Map<string, number>();
+const skipKey = (primaryId: string, siblingId: string) => `${primaryId.toLowerCase()}|${siblingId.toLowerCase()}`;
+export const rememberSkippedSibling = (primaryId: string, siblingId: string, now = Date.now()): void => {
+  skippedSiblings.set(skipKey(primaryId, siblingId), now);
+  if (skippedSiblings.size > 5000) skippedSiblings.delete(skippedSiblings.keys().next().value as string);
+};
+export const siblingRecentlySkipped = (primaryId: string, siblingId: string, now = Date.now()): boolean => {
+  const at = skippedSiblings.get(skipKey(primaryId, siblingId));
+  if (at === undefined) return false;
+  if (now - at < SIBLING_SKIP_MS) return true;
+  skippedSiblings.delete(skipKey(primaryId, siblingId));
+  return false;
+};
+
 interface CheckRecord {
   at: number;
   /**
@@ -181,6 +200,7 @@ export const useBackgroundThreadContinuation = (
               const rid = refToIncidentId(String(r));
               if (!rid) continue;
               if (alreadyLinked.has(rid.toLowerCase())) continue;
+              if (siblingRecentlySkipped(candidate.id, rid)) continue;
               siblingIds.add(rid);
             }
           }
@@ -201,9 +221,11 @@ export const useBackgroundThreadContinuation = (
                 const res = await getDatastoreItem(sid, DATASTORE_CATEGORIES.INCIDENTS);
                 if (!res.success || !res.item) continue;
                 const sRaw = JSON.parse(res.item.value);
-                if (isMergedIncident(sRaw)) continue;
-                // A resolved/closed sibling keeps its own life-cycle.
-                if (isClosedIncident(sRaw)) continue;
+                if (isMergedIncident(sRaw) || isClosedIncident(sRaw)) {
+                  // A resolved/closed sibling keeps its own life-cycle.
+                  rememberSkippedSibling(candidate.id, sid);
+                  continue;
+                }
 
                 const title =
                   sRaw.title
@@ -222,13 +244,17 @@ export const useBackgroundThreadContinuation = (
             // not call linkMergePair just to rediscover the pair is done.
             .filter((s) => {
               const sourcePrimary = getPrimaryPointer(s.raw);
-              if (sourcePrimary?.id?.toLowerCase() === candidate.id.toLowerCase()) return false;
-              if (String(s.raw?.merged_into || '').toLowerCase() === candidate.id.toLowerCase()) return false;
+              const pointsBack =
+                sourcePrimary?.id?.toLowerCase() === candidate.id.toLowerCase()
+                || String(s.raw?.merged_into || '').toLowerCase() === candidate.id.toLowerCase();
+              // Also skip siblings that were explicitly unmerged from this
+              // primary (either direction). The analyst chose to keep them apart.
+              if (pointsBack || pairWasUnmerged(raw, candidate.id, s.raw, s.id)) {
+                rememberSkippedSibling(candidate.id, s.id);
+                return false;
+              }
               return true;
-            })
-            // Skip siblings that were explicitly unmerged from this primary
-            // (either direction). The analyst chose to keep them apart.
-            .filter((s) => !pairWasUnmerged(raw, candidate.id, s.raw, s.id));
+            });
           if (siblings.length === 0) continue;
 
           const fullPool = [

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy } from 'react';
 import { routeMeta } from '@/lib/routeMeta';
-import { AgentsRoute } from '@/components/routing/routeShims';
+import { AgentsRoute } from '@/components/routing/AgentsRoute';
 import { useAuth } from '@/context/AuthContext';
 
 const GuestSampleView = lazy(() => import('@/pages/dashboard/GuestSampleView'));

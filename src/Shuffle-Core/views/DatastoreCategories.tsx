@@ -1,3 +1,4 @@
+import { datastoreInfoPath } from '../datastorePaths';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Box,
@@ -56,7 +57,10 @@ import { useTheme as useAppTheme } from '@/context/ThemeContext';
 import { toast } from '@/lib/toast';
 import { useLocation, useNavigate } from '@/lib/router-compat';
 import { DATASTORE_CATEGORIES, RBACConfig, filterItemsByCategory } from '@/Shuffle-Core/datastore';
-import { CategoryAutomationsDialog } from '@/Shuffle-Core/components/CategoryAutomationsDialog';
+import { lazyOnOpen } from '@/Shuffle-Core/lib/lazyOnOpen';
+
+// The automations dialog brings the routing rules editor with it, so it is fetched apart from the datastore view.
+const CategoryAutomationsDialog = lazyOnOpen(() => import('@/Shuffle-Core/components/CategoryAutomationsDialog'));
 import { HighlightedFileEditor } from '@/Shuffle-Core/components/HighlightedFileEditor';
 import { DatastoreEntryEditDialog } from '@/Shuffle-Core/components/DatastoreEntryEditDialog';
 import { ShareAccessModal } from '@/components/common/ShareAccessModal';
@@ -503,12 +507,11 @@ const DatastoreCategories: React.FC<DatastoreCategoriesProps> = ({
       try {
         const fetchKeys = async (categoryParam: string) => {
           const queryParams = new URLSearchParams();
-          if (categoryParam) queryParams.set('category', categoryParam);
           queryParams.set('top', String(amount));
           const cursor = cursorsRef.current[pageIndex];
           if (cursor) queryParams.set('cursor', cursor);
 
-          return fetch(getApiUrl(`/api/v1/orgs/${orgId}/list_cache?${queryParams.toString()}`), {
+          return fetch(getApiUrl(datastoreInfoPath(orgId, categoryParam, queryParams.toString())), {
             headers: { Accept: 'application/json', ...getAuthHeader(orgId) },
             credentials: 'include',
           });

@@ -48,7 +48,10 @@ import {
 } from '@mui/icons-material';
 import { getApiUrl, getAuthHeader, getShuffleCoreUrl, getShuffleCoreWorkflowUrl } from '../api';
 import { navigateToShuffleCore } from '@/lib/authHandoff';
-import NotificationsDrawer from './NotificationsDrawer';
+import { fetchExecution } from './workflowExecutionApi';
+
+// Fetched the first time notifications are opened from a run.
+const NotificationsDrawer = React.lazy(() => import('./NotificationsDrawer'));
 import { useDrawerLayer, useOverlayLayer } from '@/Shuffle-Core/drawerLayer';
 import { AppFallbackIcon } from '@/Shuffle-Core/components/AppFallbackIcon';
 import shuffleLogo from '@/assets/shuffle-logo.png';
@@ -99,30 +102,7 @@ const countRelevantErrors = (result: any): number => {
   return count || 0;
 };
 
-export const fetchExecution = async (
-  executionId: string,
-  authorization?: string,
-): Promise<WorkflowExecution | null> => {
-  try {
-    const resp = await fetch(getApiUrl('/api/v1/streams/results'), {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeader(),
-      },
-      // The execution authorization token is required for agent//streams runs.
-      // Fall back to the execution id for runs opened without one.
-      body: JSON.stringify({ execution_id: executionId, authorization: authorization || executionId }),
-    });
-    if (!resp.ok) return null;
-    const text = await resp.text();
-    if (!text || text === '{}' || text === 'null') return null;
-    return JSON.parse(text) as WorkflowExecution;
-  } catch {
-    return null;
-  }
-};
+export { fetchExecution };
 
 /** `execution_source` for datastore automations is `datastore|<category>|<key>`. */
 const datastoreSourceParts = (exec: WorkflowExecution): { category: string; key: string } | null => {
@@ -967,12 +947,16 @@ const openInShuffle = async () => {
         })()}
       </Dialog>
 
-      <NotificationsDrawer
-        open={notificationsOpen}
-        onClose={() => setNotificationsOpen(false)}
-        executionId={executionId}
-        workflowId={exec?.workflow?.id}
-      />
+      {notificationsOpen && (
+        <React.Suspense fallback={null}>
+          <NotificationsDrawer
+            open={notificationsOpen}
+            onClose={() => setNotificationsOpen(false)}
+            executionId={executionId}
+            workflowId={exec?.workflow?.id}
+          />
+        </React.Suspense>
+      )}
     </Box>
 
   );

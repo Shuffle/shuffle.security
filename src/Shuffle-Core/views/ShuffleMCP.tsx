@@ -8,7 +8,10 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, useImperative
 import { algoliasearch, SearchClient } from 'algoliasearch';
 import { Tooltip } from '@mui/material';
 import type { AlgoliaSearchApp, AppSelectedEvent, ShuffleMCPProps, AppAuthentication } from '../shuffle-mcp.helpers';
-import AppDetailDrawer from './AppDetailDrawer';
+import { lazyOnOpen } from '../lib/lazyOnOpen';
+
+// App details are fetched apart from this surface and shown on first open.
+const AppDetailDrawer = lazyOnOpen(() => import('./AppDetailDrawer'));
 import { fetchApps } from '../appsCache';
 import { AppFallbackIcon } from '../components/AppFallbackIcon';
 import { SegmentedControl } from '../components/SegmentedControl';

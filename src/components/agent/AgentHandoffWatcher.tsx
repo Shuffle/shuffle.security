@@ -24,7 +24,7 @@
  *  - Single component, single source of truth — do not duplicate this logic
  *    elsewhere in the app.
  */
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useLocation } from '@/lib/router-compat';
 import { Sparkles } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -36,7 +36,10 @@ import {
   type AgentNotification,
 } from '@/services/notifications';
 import { useAuth } from '@/context/AuthContext';
-import AgentQuestionDialog from './AgentQuestionDialog';
+import { useSideload } from '@/components/lazy/sideload';
+// Kept out of the first page load (it brings the markdown renderer): fetched in the background once the page is idle.
+const loadQuestionDialog = () => import('./AgentQuestionDialog');
+const AgentQuestionDialog = lazy(loadQuestionDialog);
 
 const HANDOFF_TOAST_ID = 'agent-handoff-active';
 
@@ -54,6 +57,8 @@ const AgentHandoffWatcher = () => {
 
   // Question that is currently open in the answer dialog (if any).
   const [questionNotification, setQuestionNotification] = useState<AgentNotification | null>(null);
+  const questionDialogLoaded = useRef(false);
+  useSideload(loadQuestionDialog);
 
   // IDs we have already toasted this session. Survives route changes but
   // resets on full page reload — which is the right behaviour: if the user
@@ -232,13 +237,18 @@ const AgentHandoffWatcher = () => {
     }
   }, [notifications, isAuthenticated, isSupport, location.pathname, refresh]);
 
+  if (!questionNotification && !questionDialogLoaded.current) return null;
+  questionDialogLoaded.current = true;
+
   return (
-    <AgentQuestionDialog
-      open={!!questionNotification}
-      onClose={() => setQuestionNotification(null)}
-      notification={questionNotification}
-      onSubmitted={refresh}
-    />
+    <Suspense fallback={null}>
+      <AgentQuestionDialog
+        open={!!questionNotification}
+        onClose={() => setQuestionNotification(null)}
+        notification={questionNotification}
+        onSubmitted={refresh}
+      />
+    </Suspense>
   );
 };
 

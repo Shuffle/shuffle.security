@@ -1,24 +1,52 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Box, Button, Container, Drawer, IconButton, TextField, Typography } from '@mui/material';
 import { X as XIcon } from 'lucide-react';
-import { Link } from '@/lib/router-compat';
+import { Link, useNavigate } from '@/lib/router-compat';
 import { LandingNavbar } from '@/components/landing/LandingNavbar';
 import { DocsSidebar, toVisibleDocs } from '@/components/docs/DocsSidebar';
 import { fetchDocsList, getInitialDocsList, getFallbackDocs, type RemoteDocEntry } from '@/components/docs/remoteDocs';
-import { groupRemoteDocs } from '@/components/docs/docGroups';
 import { liteClient } from 'algoliasearch/lite';
-import { algoliaDocToItem, type AlgoliaDocHit, type DocItem } from '@/Shuffle-Core';
+import { algoliaDocToItem, DocsLanding, type AlgoliaDocHit, type DocItem } from '@/Shuffle-Core';
+import { useTheme } from '@/context/ThemeContext';
+import { useAuth } from '@/context/AuthContext';
+import UsecaseAlluvialDiagram, { type UsecaseAlluvialDiagramProps } from '@/Shuffle-Core/views/UsecaseAlluvialDiagram';
 
 const searchClient = liteClient('JNSS5CFDZZ', '33e4e3564f4f060e96e0531957bed552');
 
-const quickLinks = [
-  { slug: 'getting-started', label: 'Getting Started', description: 'Set up Shuffle and connect your first tools.' },
-  { slug: 'incidents', label: 'Incidents & Cases', description: 'Ingest alerts, triage incidents, and coordinate response.' },
-  { slug: 'api', label: 'API Reference', description: 'Endpoints, authentication, and request examples.' },
+// Documentation chart: which response each kind of source tool is routed to, and the usecase behind each response.
+// Email can end up in any of the four.
+const DOCS_CHART_OUTCOMES: NonNullable<UsecaseAlluvialDiagramProps['overview']>['outcomes'] = [
+  { label: 'Handle Phishing', kinds: ['email'], href: '/usecases/email_case_management_1' },
+  { label: 'Isolate host', kinds: ['email', 'incident'], href: '/usecases/case_management_edr_1' },
+  { label: 'Patch vulnerability', kinds: ['email', 'vulnerability'], href: '/usecases/asset_management_case_management_vuln_response_1' },
+  { label: 'Trigger scan', kinds: ['email', 'vulnerability', 'incident'], href: '/usecases/vulnerability_ingestion_1' },
 ];
+const DOCS_CHART_SOURCES: NonNullable<UsecaseAlluvialDiagramProps['overview']>['sources'] = ['email', 'incident', 'incident', 'vulnerability'];
+
+// Documentation chart width on roomy screens: 100px wider than the chart's built-in default.
+const DOCS_CHART_WIDTH = 640;
+
 const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecoration: 'none', fontSize: 15, overflowWrap: 'anywhere', '&:hover': { color: 'primary.main', textDecoration: 'underline' } };
 
 export default function DocsIndexPage() {
+  const themeContext = useTheme();
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const chartOverview = useMemo(() => ({ sources: DOCS_CHART_SOURCES, outcomes: DOCS_CHART_OUTCOMES, onNavigate: (href: string) => navigate(href) }), [navigate]);
+  // Its top padding and negative bottom margin make the visible space above and below the chart equal (80px),
+  // because the chart keeps unused room under its last row.
+  // The chart is centered in the content column at a fixed comfortable width, shrinking to fit phones.
+  // The slot is tracked through state so measuring starts whenever it mounts, including after a late load.
+  const [chartSlot, setChartSlot] = useState<HTMLDivElement | null>(null);
+  const [chartWidth, setChartWidth] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (!chartSlot || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setChartWidth(Math.max(280, Math.min(DOCS_CHART_WIDTH, Math.floor(chartSlot.clientWidth) - 32)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(chartSlot);
+    return () => observer.disconnect();
+  }, [chartSlot]);
   const [docs, setDocs] = useState<RemoteDocEntry[]>(() => getFallbackDocs());
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<DocItem[]>([]);
@@ -63,9 +91,6 @@ export default function DocsIndexPage() {
     }).catch(() => { /* Keep built-in topics available when offline. */ });
     return () => { cancelled = true; };
   }, []);
-  const groups = useMemo(() => {
-    return groupRemoteDocs(toVisibleDocs(docs));
-  }, [docs]);
   return (
     <Box className="docs-page-scope" sx={{ minHeight: '100vh', color: 'text.primary' }}>
       <LandingNavbar onMobileMenuClick={() => setMobileOpen(true)} />
@@ -171,25 +196,35 @@ export default function DocsIndexPage() {
         <DocsSidebar activeSlug="overview" />
       </Box>
       <Box component="main" sx={{ ml: { xs: 0, md: '260px', xl: '280px' }, mr: { xs: 0, md: 'var(--ask-ai-panel-width, 0px)' }, minWidth: 0, transition: 'margin 0.3s cubic-bezier(0.4, 0, 0.2, 1)', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}>
-        <Container maxWidth={false} sx={{ maxWidth: 1200, py: { xs: 4, md: 6 }, px: { xs: 2, sm: 3, lg: 5 } }}>
-          <Typography component="h1" sx={{ fontSize: 32, fontWeight: 700, letterSpacing: 0, mb: 1.5 }}>Shuffle Documentation</Typography>
-          <Typography sx={{ color: 'text.secondary', lineHeight: 1.7, mb: 4 }}>Setup, integrations, incident response, and automation.</Typography>
-          <TextField fullWidth value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find documentation" slotProps={{ htmlInput: { 'aria-label': 'Find documentation' } }} type="search" size="small" sx={{ maxWidth: 720, mb: 4, '& .MuiOutlinedInput-root': { bgcolor: 'hsl(var(--card))' } }} />
-          {!query.trim() && (
-            <Box component="section" aria-labelledby="docs-start-title" sx={{ mb: 5 }}>
-              <Typography id="docs-start-title" component="h2" sx={{ fontSize: 18, fontWeight: 600, mb: 2 }}>Start here</Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 3 }}>
-                {quickLinks.map((doc) => (
-                  <Box key={doc.slug}>
-                    <Typography component={Link} to={`/docs/${doc.slug}`} sx={{ ...linkStyle, color: 'primary.main', fontWeight: 600 }}>{doc.label}</Typography>
-                    <Typography sx={{ fontSize: 14, color: 'text.secondary', lineHeight: 1.7 }}>{doc.description}</Typography>
-                  </Box>
-                ))}
+        <Container maxWidth={false} sx={{
+          maxWidth: 1200,
+          py: { xs: 4, md: 6 },
+          px: { xs: 2, sm: 3, lg: 5 },
+        }}>
+          <DocsLanding
+            theme={themeContext.resolvedTheme}
+            docs={toVisibleDocs(docs)}
+            linkComponent={Link}
+            hideIllustration
+            afterHero={
+              <Box ref={setChartSlot} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, display: 'flex', justifyContent: 'center', pt: '23px', mb: '-53px' }}>
+                <Box sx={{ width: '100%', maxWidth: DOCS_CHART_WIDTH + 32 }}>
+                  <UsecaseAlluvialDiagram
+                    chartWidth={chartWidth ?? DOCS_CHART_WIDTH}
+                    sourceCategory="siem"
+                    targetCategory="case_management"
+                    highlightCategory="siem"
+                    isLoggedIn={isAuthenticated}
+                    hideAddControls
+                    overview={chartOverview}
+                  />
+                </Box>
               </Box>
-            </Box>
-          )}
-          <Box component="section" aria-label="Documentation topics" sx={{ borderTop: '1px solid hsl(var(--border))', pt: 3 }}>
-            {query.trim() ? (
+            }
+            searchSlot={
+              <TextField fullWidth value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find documentation" slotProps={{ htmlInput: { 'aria-label': 'Find documentation' } }} type="search" size="small" sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'hsl(var(--card))' } }} />
+            }
+            searchResults={query.trim() ? (
               <Box aria-live="polite" aria-busy={searching}>
                 <Typography sx={{ fontSize: 14, color: 'text.secondary', mb: 3 }}>
                   {searching ? 'Searching documentation and articles…' : searchError ? 'Search could not be loaded. Please try again.' : `${results.length} results`}
@@ -204,24 +239,8 @@ export default function DocsIndexPage() {
                 {!searching && !searchError && results.length === 0 && <Typography sx={{ color: 'text.secondary', mb: 2 }}>No documentation or articles match your search.</Typography>}
                 <Button variant="outlined" onClick={() => setQuery('')} sx={{ height: 36, whiteSpace: 'nowrap' }}>Clear search</Button>
               </Box>
-            ) : <>
-            <Typography sx={{ fontSize: 14, color: 'text.secondary', mb: 3 }}>Browse all topics</Typography>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, columnGap: 5, rowGap: 4 }}>
-              {groups.map((group) => (
-                <Box key={group.id} component="section" aria-labelledby={`docs-group-${group.id}`} sx={{ minWidth: 0 }}>
-                  <Typography id={`docs-group-${group.id}`} component="h2" sx={{ fontSize: 20, fontWeight: 600, mb: 1 }}>{group.label}</Typography>
-                  <Typography sx={{ fontSize: 14, color: 'text.secondary', lineHeight: 1.7, mb: 1.5 }}>{group.description}</Typography>
-                  <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-                    {group.docs.map((doc) => <Box component="li" key={doc.slug}><Typography component={Link} to={`/docs/${doc.slug}`} sx={linkStyle}>{doc.label}</Typography></Box>)}
-                  </Box>
-                </Box>
-              ))}
-            </Box>
-            </>}
-          </Box>
-          <Box sx={{ mt: 5, pt: 3, borderTop: '1px solid hsl(var(--border))' }}>
-            <Typography component="a" href="https://github.com/Shuffle/shuffle-docs/tree/master/docs" target="_blank" rel="noopener noreferrer" sx={{ ...linkStyle, color: 'text.secondary', fontSize: 14 }}>Documentation on GitHub</Typography>
-          </Box>
+            ) : undefined}
+          />
         </Container>
       </Box>
     </Box>

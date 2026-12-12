@@ -8,7 +8,6 @@ import { Footer } from '@/components/landing/Footer';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { useAuth } from '@/context/AuthContext';
 import { isCapacitorNative } from '@/Shuffle-Core/api';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { MobileAuthGateway } from '@/components/mobile/MobileAuthGateway';
 import { Navigate } from '@/lib/router-compat';
 
@@ -19,27 +18,26 @@ const Index = () => {
     url: '/',
   });
 
-  const { isAuthenticated, isLoading } = useAuth();
-  const isMobile = useIsMobile();
+  const { isAuthenticated } = useAuth();
   const [isClient, setIsClient] = useState(false);
 
   useEffect(() => {
     setIsClient(true);
   }, []);
 
-  // 1. If already logged in, redirect directly to Incidents
-  if (isAuthenticated) {
-    return <Navigate to="/incidents" replace />;
-  }
-
-  // 2. Only inside the native mobile app (Capacitor) do we render the
+  // Only inside the native mobile app (Capacitor) do we redirect signed-in
+  // users or render the
   // dedicated Mobile Onboarding & Auth Gateway. Mobile web browsers keep the
   // marketing landing page.
   if (isClient && isCapacitorNative()) {
+    const wantsLanding = new URLSearchParams(window.location.search).has('landing');
+    if (isAuthenticated && !wantsLanding) {
+      return <Navigate to="/incidents" replace />;
+    }
     return <MobileAuthGateway />;
   }
 
-  // 3. Desktop browser landing page
+  // The public homepage stays accessible in browsers, including signed-in sessions.
   return (
     <Box sx={{ minHeight: '100vh', background: 'hsl(var(--background))' }}>
       <LandingNavbar />

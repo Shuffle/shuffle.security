@@ -5,6 +5,7 @@
  * Uses the correct Shuffle cache API endpoints.
  */
 
+import { datastoreInfoPath, datastoreItemPath, datastoreListPath, listsFromCategoryPath, normalizeDatastoreList, normalizeDatastoreItem } from './datastorePaths';
 import { acquireDatastoreSlot } from './requestScheduler';
 import { API_CONFIG, getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { ensureSecurityRulesForWrite } from './securityRulesGuard';
@@ -163,6 +164,13 @@ const getOrgId = (): string | null => {
  * Poll for a short window instead — normal boots resolve in well under a
  * second.
  */
+/**
+ * Dispatched on window when a request needs the org id and none is known.
+ * The host app can answer by loading the signed-in account again; the request
+ * keeps waiting for a short window and goes out once the org id appears.
+ */
+export const ORG_ID_MISSING_EVENT = 'shuffle-core:org-id-missing';
+
 const ORG_ID_WAIT_MS = 8000;
 const ORG_ID_POLL_MS = 100;
 
@@ -170,6 +178,8 @@ const waitForOrgId = async (): Promise<string | null> => {
   const immediate = getOrgId();
   if (immediate) return immediate;
   if (typeof window === 'undefined') return null;
+
+  try { window.dispatchEvent(new CustomEvent(ORG_ID_MISSING_EVENT)); } catch { /* ignore */ }
 
   const deadline = Date.now() + ORG_ID_WAIT_MS;
   while (Date.now() < deadline) {
@@ -619,12 +629,17 @@ export const getDatastoreItem = async (
   options?: { priority?: boolean; regionUrl?: string }
 ): Promise<DatastoreResponse & { item?: DatastoreItem }> => {
   const extractedOrgId = !overrideOrgId ? extractOrgIdFromDatastoreKey(key) : null;
-  const orgId = overrideOrgId || extractedOrgId || (await waitForOrgId());
-  if (!orgId) {
+  const rawKey = normalizeDatastoreKey(key);
+  const isVulnsCategory = category === 'shuffle-security_vulns' || category === 'shuffle-security_vulnerabilities' || category === 'vulns';
+  // One stored item is read with GET /api/v2/{category}/{key}. That address
+  // needs no organization ID, so it never waits for one. Only an item without
+  // a category is still read through get_cache.
+  const itemPath = isVulnsCategory ? `/api/v2/vulns/${encodeURIComponent(rawKey)}` : datastoreItemPath(category, rawKey);
+  const orgId: string = overrideOrgId || extractedOrgId || (itemPath ? getOrgId() : await waitForOrgId()) || '';
+  if (!orgId && !itemPath) {
     return { success: false, error: 'No organization ID found' };
   }
 
-  const rawKey = normalizeDatastoreKey(key);
   const payload: Record<string, string> = {
     key: rawKey,
     org_id: orgId,
@@ -634,10 +649,8 @@ export const getDatastoreItem = async (
     payload.category = category;
   }
 
-  const isVulnsCategory = category === 'shuffle-security_vulns' || category === 'shuffle-security_vulnerabilities' || category === 'vulns';
-  const requestUrl = isVulnsCategory
-    ? datastoreUrl(`/api/v2/vulns/${encodeURIComponent(rawKey)}`, options?.regionUrl)
-    : datastoreUrl(`/api/v1/orgs/${orgId}/get_cache`, options?.regionUrl);
+  const readsWithGet = itemPath !== null;
+  const requestUrl = datastoreUrl(itemPath ?? `/api/v1/orgs/${orgId}/get_cache`, options?.regionUrl);
   const baseDiagnostics: DatastoreDiagnostics = {
     operation: 'get',
     category,
@@ -668,10 +681,10 @@ export const getDatastoreItem = async (
     const release = await acquireDatastoreSlot(options?.priority === true);
     try {
       response = await fetch(requestUrl, {
-        method: isVulnsCategory ? 'GET' : 'POST',
+        method: readsWithGet ? 'GET' : 'POST',
         credentials: 'include',
         headers,
-        body: isVulnsCategory ? undefined : JSON.stringify(payload),
+        body: readsWithGet ? undefined : JSON.stringify(payload),
       });
       rawBody = await response.text();
       if (response.ok || response.status === 404 || !isTransientDatastoreStatus(response.status) || attempt === maxAttempts - 1) {
@@ -784,6 +797,8 @@ export const getDatastoreItem = async (
   let data: any;
   try {
     data = rawBody ? JSON.parse(rawBody) : {};
+    // The /api/v2/{category}/{key} address answers with the bare value.
+    if (readsWithGet && !isVulnsCategory) data = normalizeDatastoreItem(data, rawKey, category, orgId);
   } catch (error) {
     return {
       success: false,
@@ -968,7 +983,7 @@ const tryExtractItemsFromBody = (rawBody: string): { items: DatastoreItem[]; cat
  * everything the backend gave us.
  */
 const scopeItemsToOrg = <T,>(items: T[], orgId: string): T[] => {
-  if (!Array.isArray(items)) return items;
+  if (!Array.isArray(items) || !orgId) return items;
   const mismatched = items.filter((item) => {
     const owner = (item as any)?.org_id || (item as any)?.orgId;
     return typeof owner === 'string' && owner && owner !== orgId;
@@ -1029,8 +1044,12 @@ export const getDatastoreByCategory = async (
   limit?: number,
   overrideOrgId?: string
 ): Promise<DatastoreResponse> => {
-  const orgId = overrideOrgId || (await waitForOrgId());
-  if (!orgId) {
+  // A list under /api/v2 needs no organization ID in its address, so it never
+  // waits for one: the session decides whose items come back.
+  const orgId: string = overrideOrgId
+    || (listsFromCategoryPath(category) ? getOrgId() : await waitForOrgId())
+    || '';
+  if (!orgId && !listsFromCategoryPath(category)) {
     return {
       success: false,
       error: 'No organization ID found',
@@ -1050,9 +1069,25 @@ export const getDatastoreByCategory = async (
   // handles the rest.
   const effectiveLimit = getDatastorePageSize(category, limit);
   const isVulnsCategory = category === 'shuffle-security_vulns' || category === 'shuffle-security_vulnerabilities' || category === 'vulns';
+  const fromCategoryPath = !isVulnsCategory && listsFromCategoryPath(category);
   let url = isVulnsCategory
     ? `/api/v2/vulns?skip_fields=false&top=${effectiveLimit}`
-    : `/api/v1/orgs/${orgId}/list_cache?category=${encodeURIComponent(category)}&top=${effectiveLimit}`;
+    // A one-item request is only made for the category settings and total,
+    // which the /api/v2 list does not promise.
+    : (effectiveLimit === 1 && orgId
+      ? datastoreInfoPath(orgId, category, 'top=1')
+      : datastoreListPath(orgId, category, `top=${effectiveLimit}`));
+  // When the first page of a /api/v2 list comes back without the category
+  // settings or total, they are read from list_cache with one item. Other
+  // parts of the page ask for the same thing, so this usually shares their
+  // request, and it is skipped entirely once the list includes them.
+  const wantsInfo = fromCategoryPath && !cursor && !!orgId && effectiveLimit !== 1;
+  const loadInfo = (): Promise<{ category_config?: CategoryConfig; total_amount?: number } | null> =>
+    fetch(getApiUrl(datastoreInfoPath(orgId, category, 'top=1')), {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader(orgId) },
+    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (cursor) {
     url += `&cursor=${encodeURIComponent(cursor)}`;
   }
@@ -1109,6 +1144,16 @@ export const getDatastoreByCategory = async (
 
   const contentType = response.headers.get('content-type');
   const rawBody = await response.text();
+
+  // A /api/v2 list answers 404 when nothing is stored: an empty list.
+  if (response.status === 404 && fromCategoryPath) {
+    return {
+      success: true,
+      data: [],
+      rawItemCount: 0,
+      diagnostics: { ...baseDiagnostics, status: response.status, statusText: response.statusText, contentType, itemCount: 0, rawItemCount: 0 },
+    };
+  }
 
   if (!response.ok) {
     // Some backend servers return 400 but still include valid data in the body.
@@ -1199,7 +1244,17 @@ export const getDatastoreByCategory = async (
   }
 
   try {
-    const data = rawBody ? JSON.parse(rawBody) : {};
+    const parsed = rawBody ? JSON.parse(rawBody) : {};
+    // Give a /api/v2 list the same shape (key + value as text) every other
+    // list has: items in `data`, or bare incidents from an older backend.
+    const data: any = fromCategoryPath && parsed && typeof parsed === 'object'
+      ? normalizeDatastoreList(parsed, category, orgId)
+      : parsed;
+    if (fromCategoryPath && wantsInfo && (!data.category_config || typeof data.total_amount !== 'number')) {
+      const info = await loadInfo();
+      if (!data.category_config && info?.category_config) data.category_config = info.category_config;
+      if (typeof data.total_amount !== 'number' && typeof info?.total_amount === 'number') data.total_amount = info.total_amount;
+    }
     const responseShape: DatastoreDiagnostics['responseShape'] = Array.isArray(data)
       ? 'array'
       : Array.isArray(data?.keys)

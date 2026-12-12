@@ -5,6 +5,7 @@
  * Per-automation-type toggle stored in org_settings.automation_propagation.
  * Default: enabled for "Security Rules", disabled for everything else.
  */
+import { datastoreInfoPath } from '@/Shuffle-Core/datastorePaths';
 import { useEffect, useSyncExternalStore } from 'react';
 import { getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { tenantApiUrl, registerTenantRegions } from '@/lib/tenantApiUrl';
@@ -123,7 +124,7 @@ export async function propagateAutomationsToChildren(
     try {
       const headers = { ...getAuthHeader(), 'Org-Id': childId };
       const cfgRes = await fetch(
-        tenantApiUrl(`/api/v1/orgs/${childId}/list_cache?category=${encodeURIComponent(category)}&top=1`, childId),
+        tenantApiUrl(datastoreInfoPath(childId, category, 'top=1'), childId),
         { credentials: 'include', headers },
       );
       const cfg = cfgRes.ok ? (await cfgRes.json())?.category_config : null;

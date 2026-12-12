@@ -11,27 +11,7 @@ import {
   useTheme,
 } from '@mui/material';
 import { Copy as CopyIcon } from 'lucide-react';
-import CodeMirror from '@uiw/react-codemirror';
-import { json } from '@codemirror/lang-json';
-import {
-  EditorView,
-  Decoration,
-  DecorationSet,
-  ViewPlugin,
-  ViewUpdate,
-  MatchDecorator,
-} from '@codemirror/view';
-import {
-  foldable,
-  syntaxTree,
-  foldAll,
-  unfoldEffect,
-  foldEffect,
-  foldedRanges,
-  HighlightStyle,
-  syntaxHighlighting,
-} from '@codemirror/language';
-import { tags as t } from '@lezer/highlight';
+import type { EditorView, ViewUpdate } from '@codemirror/view';
 import type { ShuffleHostProps } from '@/Shuffle-Core/host-props';
 import { API_CONFIG, getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
 import { toast } from '@/Shuffle-Core/toast';
@@ -50,6 +30,25 @@ import 'react18-json-view/src/dark.css';
 import { defaultCollapsed } from '@/lib/jsonView';
 import { setActiveDocSelectedText, truncateDocSelectionPreview } from '@/lib/docsPromptContext';
 import { openAgentDrawer } from '@/lib/agentDrawer';
+
+type CodeMirrorKit = typeof import('./codeMirrorKit');
+
+// CodeMirror is fetched the first time an editor is about to show. Until then
+// (and on pages that never show one) the code renders as a plain text block.
+let loadedKit: CodeMirrorKit | null = null;
+let kitPromise: Promise<CodeMirrorKit> | null = null;
+const loadCodeMirrorKit = (): Promise<CodeMirrorKit> => {
+  if (!kitPromise) {
+    kitPromise = import('./codeMirrorKit').then((kit) => {
+      loadedKit = kit;
+      return kit;
+    });
+    kitPromise.catch(() => {
+      kitPromise = null;
+    });
+  }
+  return kitPromise;
+};
 
 export type CodeLanguage =
   | 'python'
@@ -103,95 +102,6 @@ export interface HighlightedFileEditorProps extends ShuffleHostProps {
 
 export type CodeBlockEditorProps = HighlightedFileEditorProps;
 
-// Decorator that highlights $variable.path patterns inside strings
-const variableMark = Decoration.mark({ class: 'cm-variable-token' });
-const variableMatcher = new MatchDecorator({
-  regexp: /\$[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*/g,
-  decoration: () => variableMark,
-});
-const variableHighlighter = ViewPlugin.fromClass(
-  class {
-    decorations: DecorationSet;
-    constructor(view: EditorView) {
-      this.decorations = variableMatcher.createDeco(view as any);
-    }
-    update(update: ViewUpdate) {
-      this.decorations = variableMatcher.updateDeco(update, this.decorations);
-    }
-  },
-  { decorations: (v) => v.decorations },
-);
-
-const jsonHighlight = HighlightStyle.define([
-  { tag: t.propertyName, color: 'hsl(var(--foreground))' },
-  { tag: t.string, color: 'hsl(var(--status-resolved))' },
-  { tag: t.number, color: 'hsl(var(--infra-email))' },
-  { tag: [t.bool, t.null], color: 'hsl(var(--destructive))', fontWeight: '500' },
-  { tag: [t.brace, t.squareBracket], color: 'hsl(var(--severity-medium))', fontWeight: '600' },
-  { tag: [t.punctuation, t.separator], color: 'hsl(var(--foreground-muted))' },
-]);
-
-const createEditorTheme = (minHeight: string, maxHeight: string, isDark: boolean) =>
-  EditorView.theme(
-    {
-      '&': {
-        backgroundColor: 'hsl(var(--background-elevated) / 0.98) !important',
-        color: 'hsl(var(--foreground))',
-        fontSize: '0.75rem',
-      },
-      '&.cm-focused': {
-        outline: 'none',
-      },
-      '.cm-content': {
-        fontFamily: 'JetBrains Mono, monospace',
-        caretColor: 'hsl(var(--primary))',
-        padding: '14px 0',
-      },
-      '.cm-line': {
-        lineHeight: '1.6',
-        padding: '0 14px',
-      },
-      '.cm-scroller': {
-        minHeight,
-        maxHeight,
-        overflow: 'auto',
-      },
-      '.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
-        backgroundColor: 'hsl(var(--primary) / 0.2) !important',
-      },
-      '.cm-cursor, .cm-dropCursor': {
-        borderLeftColor: 'hsl(var(--primary))',
-        borderLeftWidth: '2px',
-      },
-      '.cm-activeLine': {
-        backgroundColor: 'hsl(var(--secondary) / 0.45)',
-      },
-      '.cm-gutters': {
-        backgroundColor: 'hsl(var(--background) / 0.8) !important',
-        color: 'hsl(var(--foreground-muted))',
-        border: 'none',
-        paddingRight: '4px',
-      },
-      '.cm-activeLineGutter': {
-        backgroundColor: 'transparent',
-        color: 'hsl(var(--foreground) / 0.55)',
-      },
-      '.cm-foldGutter': {
-        color: 'hsl(var(--foreground-muted))',
-      },
-      '.cm-matchingBracket': {
-        backgroundColor: 'hsl(var(--primary) / 0.2)',
-        outline: '1px solid hsl(var(--primary) / 0.45)',
-        color: 'hsl(var(--severity-medium))',
-      },
-      '.cm-variable-token': {
-        color: 'hsl(var(--primary))',
-        fontWeight: '600',
-      },
-    },
-    { dark: isDark },
-  );
-
 const getJsonError = (value: string, validateJson: boolean): string | null => {
   if (!validateJson) return null;
   if (!value.trim()) return 'JSON is required';
@@ -239,7 +149,7 @@ const collectTopLevelFields = (
   view: EditorView,
 ): Array<{ name: string; from: number; to: number }> => {
   const out: Array<{ name: string; from: number; to: number }> = [];
-  const tree = syntaxTree(view.state);
+  const tree = loadedKit!.syntaxTree(view.state);
   let rootFrom: number | null = null;
 
   tree.iterate({
@@ -257,7 +167,7 @@ const collectTopLevelFields = (
         if (!nameNode) return false;
         const name = view.state.doc.sliceString(nameNode.from, nameNode.to).replace(/^"|"$/g, '');
         const line = view.state.doc.lineAt(node.from);
-        const range = foldable(view.state, line.from, line.to);
+        const range = loadedKit!.foldable(view.state, line.from, line.to);
         if (range) out.push({ name, from: range.from, to: range.to });
         return false;
       }
@@ -669,6 +579,23 @@ export const HighlightedFileEditor: React.FC<HighlightedFileEditorProps> = ({
     observer.observe(host);
     return () => observer.disconnect();
   }, [editorActive]);
+
+  // Fetch CodeMirror once this editor is due to show; the plain block stays until then.
+  const [kit, setKit] = useState<CodeMirrorKit | null>(loadedKit);
+  useEffect(() => {
+    if (!editorActive || kit) return;
+    let cancelled = false;
+    loadCodeMirrorKit()
+      .then((loaded) => {
+        if (!cancelled) setKit(loaded);
+      })
+      .catch(() => {
+        /* the plain block stays readable if the editor cannot load */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editorActive, kit]);
   const jsonError = useMemo(
     () => getJsonError(currentCode, shouldValidateJson),
     [currentCode, shouldValidateJson],
@@ -680,7 +607,7 @@ export const HighlightedFileEditor: React.FC<HighlightedFileEditorProps> = ({
       if (!foldStateKey) return;
       const fields = collectTopLevelFields(view);
       if (!fields.length) return;
-      const folded = foldedRanges(view.state);
+      const folded = loadedKit!.foldedRanges(view.state);
       const expanded: string[] = [];
       for (const field of fields) {
         let isFolded = false;
@@ -703,7 +630,7 @@ export const HighlightedFileEditor: React.FC<HighlightedFileEditorProps> = ({
       if (hasAutoFoldedRef.current) return;
 
       let topLevelStart: number | null = null;
-      const tree = syntaxTree(view.state);
+      const tree = loadedKit!.syntaxTree(view.state);
 
       tree.iterate({
         enter: (node) => {
@@ -726,14 +653,14 @@ export const HighlightedFileEditor: React.FC<HighlightedFileEditorProps> = ({
         return;
       }
 
-      foldAll(view);
+      loadedKit!.foldAll(view);
 
       const topLevelLine = view.state.doc.lineAt(topLevelStart);
-      const topLevelRange = foldable(view.state, topLevelLine.from, topLevelLine.to);
+      const topLevelRange = loadedKit!.foldable(view.state, topLevelLine.from, topLevelLine.to);
 
       if (topLevelRange) {
         view.dispatch({
-          effects: unfoldEffect.of({ from: topLevelRange.from, to: topLevelRange.to }),
+          effects: loadedKit!.unfoldEffect.of({ from: topLevelRange.from, to: topLevelRange.to }),
         });
 
         const prefs = foldStateKey ? readFoldPrefs(foldStateKey) : null;
@@ -741,10 +668,10 @@ export const HighlightedFileEditor: React.FC<HighlightedFileEditorProps> = ({
           const fields = collectTopLevelFields(view);
           const effects = fields
             .filter((field) => prefs.includes(field.name))
-            .map((field) => unfoldEffect.of({ from: field.from, to: field.to }));
+            .map((field) => loadedKit!.unfoldEffect.of({ from: field.from, to: field.to }));
           const collapse = fields
             .filter((field) => !prefs.includes(field.name))
-            .map((field) => foldEffect.of({ from: field.from, to: field.to }));
+            .map((field) => loadedKit!.foldEffect.of({ from: field.from, to: field.to }));
           if (effects.length || collapse.length) {
             view.dispatch({ effects: [...collapse, ...effects] });
           }
@@ -790,30 +717,31 @@ export const HighlightedFileEditor: React.FC<HighlightedFileEditorProps> = ({
   }, [maxHeight, shouldShowHeader]);
 
   const cmTheme = useMemo(
-    () => createEditorTheme(resolvedMinHeight, resolvedMaxHeight, isDark),
-    [resolvedMinHeight, resolvedMaxHeight, isDark],
+    () => (kit ? kit.createEditorTheme(resolvedMinHeight, resolvedMaxHeight, isDark) : undefined),
+    [kit, resolvedMinHeight, resolvedMaxHeight, isDark],
   );
 
   const extensions = useMemo(() => {
+    if (!kit) return [];
     const base = [
       ...(detectedLang === 'json' || shouldValidateJson
-        ? [json(), syntaxHighlighting(jsonHighlight)]
+        ? [kit.json(), kit.syntaxHighlighting(kit.jsonHighlight)]
         : []),
-      variableHighlighter,
-      EditorView.lineWrapping,
+      kit.variableHighlighter,
+      kit.EditorView.lineWrapping,
     ];
     if (!foldStateKey) return base;
     return [
       ...base,
-      EditorView.updateListener.of((update: ViewUpdate) => {
+      kit.EditorView.updateListener.of((update: ViewUpdate) => {
         if (!hasAutoFoldedRef.current) return;
         const changedFold = update.transactions.some((tr) =>
-          tr.effects.some((e) => e.is(foldEffect) || e.is(unfoldEffect)),
+          tr.effects.some((e) => e.is(loadedKit!.foldEffect) || e.is(loadedKit!.unfoldEffect)),
         );
         if (changedFold) persistFoldState(update.view);
       }),
     ];
-  }, [foldStateKey, persistFoldState, detectedLang, shouldValidateJson]);
+  }, [kit, foldStateKey, persistFoldState, detectedLang, shouldValidateJson]);
 
   // Block-mode features (Header, Copy, Run)
   const [copied, setCopied] = useState(false);
@@ -1251,8 +1179,8 @@ export const HighlightedFileEditor: React.FC<HighlightedFileEditorProps> = ({
           </Box>
         )}
 
-        {editorActive ? (
-          <CodeMirror
+        {editorActive && kit && cmTheme ? (
+          <kit.CodeMirror
             value={currentCode}
             onChange={handleCodeChange}
             placeholder={placeholder}

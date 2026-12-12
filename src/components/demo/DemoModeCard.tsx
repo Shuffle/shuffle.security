@@ -6,6 +6,7 @@
  *   - Active:   live counts + "Continue Tour" + "Clean up demo data"
  */
 
+import { incidentsListPath } from '@/Shuffle-Core/datastorePaths';
 import { Box, Typography, Button, Chip, CircularProgress, Tooltip, SxProps, Theme } from '@mui/material';
 import { motion } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
@@ -26,7 +27,7 @@ export const useIncidentCount = (orgId: string | null | undefined) => {
     queryFn: async () => {
       try {
         const res = await fetch(
-          getApiUrl(`/api/v1/orgs/${orgId}/list_cache?category=shuffle-security_incidents&top=50`),
+          getApiUrl(incidentsListPath('top=50')),
           { credentials: 'include', headers: { ...getAuthHeader() } },
         );
         if (!res.ok) return 0;

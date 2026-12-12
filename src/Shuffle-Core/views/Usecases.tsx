@@ -5,6 +5,7 @@
  * auth/workflow fetching, and page-specific UI logic so it can be moved as one file.
  */
 
+import { datastoreInfoPath, INCIDENTS_CATEGORY } from '../datastorePaths';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSyncHostBaseUrl } from '../useSyncHostBaseUrl';
 import { useNavigate, Link, useSearchParams, useParams, useLocation } from '@/lib/router-compat';
@@ -37,7 +38,10 @@ import UsecaseAlluvialDiagram, { extractNotificationWorkflowAppNames, matchesCat
 import { findForwardTicketsWorkflow } from '../ingestionDetection';
 import { getUsecaseToggleChip } from './usecaseToggleChip';
 import { useEntityPreference } from '@/hooks/useEntityLabel';
-import AppSearchDrawer from './AppSearchDrawer';
+import { lazyOnOpen } from '../lib/lazyOnOpen';
+
+// The app picker brings app details and authentication with it, so it is fetched apart from this surface.
+const AppSearchDrawer = lazyOnOpen(() => import('./AppSearchDrawer'));
 import {
   useAppDetailOptional,
   extractActionAppNames,
@@ -1450,7 +1454,7 @@ export const setAiAgentIncidentAutomation = async (enabled: boolean): Promise<bo
   if (!orgId) throw new Error('No active organization found');
 
   const headers = { ...getAuthHeader(orgId) };
-  const listUrl = getApiUrl(`/api/v1/orgs/${orgId}/list_cache?category=shuffle-security_incidents&top=1`);
+  const listUrl = getApiUrl(datastoreInfoPath(orgId, INCIDENTS_CATEGORY, 'top=1'));
   const res = await fetch(listUrl, { credentials: 'include', headers });
   if (!res.ok) throw new Error(`Failed to load incident automations (${res.status})`);
   const data = await res.json();
@@ -3225,7 +3229,7 @@ function AiIncidentHandlingPromptsBlock() {
         const orgId = info ? JSON.parse(info)?.active_org?.id : null;
         if (!orgId) { if (!cancelled) setLoading(false); return; }
         const data = await fetchCategoryAutomationsCached(
-          getApiUrl(`/api/v1/orgs/${orgId}/list_cache?category=shuffle-security_incidents&top=1`),
+          getApiUrl(datastoreInfoPath(orgId, INCIDENTS_CATEGORY, 'top=1')),
           { credentials: 'include', headers: { ...getAuthHeader(orgId) } },
         );
         if (!data) { if (!cancelled) setLoading(false); return; }
@@ -6557,7 +6561,7 @@ function UsecasesPageInner() {
         const orgId = info ? JSON.parse(info)?.active_org?.id : null;
         if (!orgId) return;
         const data = await fetchCategoryAutomationsCached(
-          apiUrl(`/api/v1/orgs/${orgId}/list_cache?category=shuffle-security_incidents&top=1`),
+          apiUrl(datastoreInfoPath(orgId, INCIDENTS_CATEGORY, 'top=1')),
           { credentials: 'include', headers: { ...authHeader() } },
           force,
         );

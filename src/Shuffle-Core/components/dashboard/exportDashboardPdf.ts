@@ -7,8 +7,7 @@
  * switching the visible tab so the target element is actually mounted/painted
  * before each capture — this util only does the screenshot + PDF assembly.
  */
-import html2canvas from 'html2canvas-pro';
-import { jsPDF } from 'jspdf';
+import type { jsPDF } from 'jspdf';
 import { drawTable, type ReportTable } from './exportReport';
 
 export interface DashboardStatsSummary {
@@ -47,6 +46,8 @@ export const captureNode = async (node: HTMLElement): Promise<string> => {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   await wait(150);
 
+  // The page capture library is fetched when a capture is taken, not with the page.
+  const { default: html2canvas } = await import('html2canvas-pro');
   const canvas = await html2canvas(node, {
     backgroundColor: getComputedStyle(document.body).backgroundColor || '#0b0b0e',
     scale: Math.min(window.devicePixelRatio || 1, 2),
@@ -196,7 +197,9 @@ export const buildDashboardPdf = async ({
   includeStats = true,
   tables = [],
 }: BuildDashboardPdfOptions): Promise<void> => {
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  // The PDF writer is fetched when a report is built, not with the page.
+  const { jsPDF: JsPdf } = await import('jspdf');
+  const pdf = new JsPdf({ orientation: 'portrait', unit: 'pt', format: 'a4' });
 
   // Cover
   const pageW = pdf.internal.pageSize.getWidth();

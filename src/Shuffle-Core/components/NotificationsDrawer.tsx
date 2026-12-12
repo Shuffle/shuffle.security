@@ -42,13 +42,18 @@ import { navigateToShuffleCore, isShuffleCoreUrl } from '@/lib/authHandoff';
 import { fetchWorkflowsCached, fetchOrgCached } from '../views/appsFetchCache';
 import { SegmentedControl } from './ui/segmented-control';
 import { useDrawerLayer, useOverlayLayer } from '@/Shuffle-Core/drawerLayer';
-import { PagerNotificationSettings } from './notifications/PagerNotificationSettings';
+// Fetched the first time the phone setup section is opened.
+const PagerNotificationSettings = React.lazy(() =>
+  import('./notifications/PagerNotificationSettings').then((m) => ({ default: m.PagerNotificationSettings })),
+);
 import { getDatastoreByCategory, DATASTORE_CATEGORIES } from '@/Shuffle-Core/datastore';
 import { useNavigate } from '@/lib/router-compat';
 import { normalizeStatus, statusConfig } from '@/config/incidentConfig';
 import { mapOCSFStatus } from '@/config/ocsfIncidentSchema';
 
-export const NOTIFICATIONS_OPEN_EVENT = 'notifications:open';
+import { NOTIFICATIONS_OPEN_EVENT } from './notificationsEvents';
+
+export { NOTIFICATIONS_OPEN_EVENT };
 
 export interface ExecutionNotification {
   id?: string;
@@ -1297,7 +1302,11 @@ const NotificationsDrawer = ({
           </IconButton>
         </DialogTitle>
         <DialogContent>
-          {mobileSetupOpen && <PagerNotificationSettings />}
+          {mobileSetupOpen && (
+            <React.Suspense fallback={null}>
+              <PagerNotificationSettings />
+            </React.Suspense>
+          )}
         </DialogContent>
       </Dialog>
     </Drawer>

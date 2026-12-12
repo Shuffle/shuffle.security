@@ -1,3 +1,4 @@
+import { incidentsListPath } from '@/Shuffle-Core/datastorePaths';
 import { Eye as VisibilityIcon, EyeOff as VisibilityOffIcon, ArrowLeft as ArrowLeftIcon } from 'lucide-react';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useLocation, Link } from '@/lib/router-compat';
@@ -392,13 +393,14 @@ const AuthPage = ({ mode }: AuthPageProps) => {
             const orgId = verifiedUserInfo?.active_org?.id;
             if (orgId) {
               const incRes = await shuffleFetch(
-                getApiUrl(`/api/v1/orgs/${orgId}/list_cache?category=shuffle-security_incidents&top=1`),
-                { method: 'GET', headers: { 'Content-Type': 'application/json' } },
+                getApiUrl(incidentsListPath('top=1')),
+                { method: 'GET', headers: { 'Content-Type': 'application/json', 'Org-Id': orgId } },
               );
 
-              if (incRes.ok) {
-                const incData = await incRes.json();
-                const items = incData?.keys || incData?.list || incData?.items || [];
+              // The incident address answers with a bare list, and 404 when empty.
+              if (incRes.ok || incRes.status === 404) {
+                const incData = incRes.ok ? await incRes.json() : [];
+                const items = Array.isArray(incData) ? incData : (incData?.keys || incData?.list || incData?.items || []);
                 if (!Array.isArray(items) || items.length === 0) {
                   destination = '/dashboard';
                 }

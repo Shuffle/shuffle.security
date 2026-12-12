@@ -39,7 +39,13 @@ import { useCustomDashboards } from '../../hooks/useCustomDashboards';
 import { SegmentedControl } from '../ui/segmented-control';
 import type { ShuffleCoreHostProps } from '../../types/host-props';
 import { useSyncHostBaseUrl } from '../../useSyncHostBaseUrl';
-import { UsecaseDrawer } from '../../views/Usecases';
+import { lazyOnOpen } from '../../lib/lazyOnOpen';
+import type { UsecaseDrawerProps } from '../../views/Usecases';
+
+// The usecase drawer shares its file with the whole Usecases page, so it is fetched apart from the dashboard.
+const UsecaseDrawer = lazyOnOpen<UsecaseDrawerProps>(() =>
+  import('../../views/Usecases').then((m) => ({ default: m.UsecaseDrawer })),
+);
 import { buildDashboardPdf, captureNode, type DashboardStatsSummary } from './exportDashboardPdf';
 import { buildSectionTable, getChildTenants, REPORT_SECTIONS, type ReportSectionId, type ReportTable } from './exportReport';
 import ExportReportDialog from './ExportReportDialog';

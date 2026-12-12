@@ -1,6 +1,3 @@
-import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { getMessaging, getToken, onMessage, Messaging } from 'firebase/messaging';
-import { isCapacitorNative } from '@/Shuffle-Core/api';
 
 export interface FirebaseWebCredentials {
   apiKey?: string;
@@ -33,7 +30,7 @@ export const saveStoredVapidKey = (key: string) => {
   }
 };
 
-const getFirebaseConfig = () => {
+export const getFirebaseConfig = () => {
   const projectId = viteEnv.VITE_FIREBASE_PROJECT_ID || 'shuffle-security';
   const senderId = viteEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || '1035252817088';
   return {
@@ -46,76 +43,17 @@ const getFirebaseConfig = () => {
   };
 };
 
-
-let webApp: FirebaseApp | null = null;
-let webMessaging: Messaging | null = null;
-
-export const getFirebaseWebApp = (): FirebaseApp | null => {
-  if (typeof window === 'undefined') return null;
-  if (webApp) return webApp;
-
-  try {
-    if (getApps().length > 0) {
-      webApp = getApp();
-    } else {
-      webApp = initializeApp(getFirebaseConfig());
-    }
-    return webApp;
-  } catch (err) {
-    console.warn('[Firebase] Failed to initialize web app:', err);
-    return null;
-  }
-};
-
-export const getFirebaseWebMessaging = (): Messaging | null => {
-  if (typeof window === 'undefined' || isCapacitorNative()) return null;
-  if (webMessaging) return webMessaging;
-
-  try {
-    const app = getFirebaseWebApp();
-    if (!app) return null;
-    webMessaging = getMessaging(app);
-    return webMessaging;
-  } catch (err) {
-    console.warn('[Firebase] Web Messaging not supported in this browser environment:', err);
-    return null;
-  }
-};
+// The functions below need the Firebase SDK. It is fetched the first time one
+// of them runs instead of with the page.
+const loadMessaging = () => import('@/Shuffle-Core/config/firebaseWebMessaging');
 
 export const registerFirebaseWebPush = async (customVapidKey?: string): Promise<string | null> => {
-  if (typeof window === 'undefined' || isCapacitorNative()) return null;
-
-  const vapidKey = customVapidKey || getStoredVapidKey();
-  if (!vapidKey) {
-    console.warn('[Firebase] No VAPID Key available for Web Push registration.');
-    return null;
-  }
-
+  if (typeof window === 'undefined') return null;
   try {
-    if (!('serviceWorker' in navigator)) {
-      console.warn('[Firebase] Service Workers not supported in this browser.');
-      return null;
-    }
-
-    // Register or retrieve the firebase-messaging-sw.js service worker
-    const swRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
-    await navigator.serviceWorker.ready;
-
-    const messaging = getFirebaseWebMessaging();
-    if (!messaging) return null;
-
-    const token = await getToken(messaging, {
-      vapidKey,
-      serviceWorkerRegistration: swRegistration,
-    });
-
-    if (token) {
-      console.log('[Firebase] Successfully registered Web Push FCM token:', token);
-      return token;
-    }
-    return null;
+    const mod = await loadMessaging();
+    return await mod.registerFirebaseWebPush(customVapidKey);
   } catch (err) {
-    console.warn('[Firebase] Failed to retrieve Web Push token:', err);
+    console.warn('[Firebase] Failed to load Web Push support:', err);
     return null;
   }
 };
@@ -123,20 +61,19 @@ export const registerFirebaseWebPush = async (customVapidKey?: string): Promise<
 export const subscribeToWebForegroundMessages = (
   onPayload: (payload: { title?: string; body?: string; data?: Record<string, string> }) => void,
 ) => {
-  const messaging = getFirebaseWebMessaging();
-  if (!messaging) return () => {};
-
-  try {
-    const unsubscribe = onMessage(messaging, (payload) => {
-      onPayload({
-        title: payload.notification?.title || payload.data?.title,
-        body: payload.notification?.body || payload.data?.body,
-        data: payload.data as Record<string, string> | undefined,
-      });
+  if (typeof window === 'undefined') return () => {};
+  let cancelled = false;
+  let unsubscribe: () => void = () => {};
+  loadMessaging()
+    .then((mod) => {
+      if (cancelled) return;
+      unsubscribe = mod.subscribeToWebForegroundMessages(onPayload);
+    })
+    .catch((err) => {
+      console.warn('[Firebase] Failed to load Web Push support:', err);
     });
-    return unsubscribe;
-  } catch (err) {
-    console.warn('[Firebase] Failed to attach onMessage listener:', err);
-    return () => {};
-  }
+  return () => {
+    cancelled = true;
+    unsubscribe();
+  };
 };

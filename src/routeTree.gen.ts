@@ -15,6 +15,7 @@ import { Route as DashRouteImport } from './routes/_dash'
 import { Route as OnboardingRouteImport } from './routes/_onboarding'
 import { Route as AdminsetupRouteImport } from './routes/adminsetup'
 import { Route as AppsRouteImport } from './routes/apps'
+import { Route as FeaturesRouteImport } from './routes/features'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as Login_openidRouteImport } from './routes/login_openid'
 import { Route as Login_ssoRouteImport } from './routes/login_sso'
@@ -137,6 +138,11 @@ const AdminsetupRoute = AdminsetupRouteImport.update({
 const AppsRoute = AppsRouteImport.update({
   id: '/apps',
   path: '/apps',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesRoute = FeaturesRouteImport.update({
+  id: '/features',
+  path: '/features',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -641,6 +647,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/adminsetup': typeof AdminsetupRoute
   '/apps': typeof AppsRoute
+  '/features': typeof FeaturesRoute
   '/login': typeof LoginRouteWithChildren
   '/login_openid': typeof Login_openidRoute
   '/login_sso': typeof Login_ssoRoute
@@ -742,6 +749,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/adminsetup': typeof AdminsetupRoute
   '/apps': typeof AppsRoute
+  '/features': typeof FeaturesRoute
   '/login': typeof LoginRouteWithChildren
   '/login_openid': typeof Login_openidRoute
   '/login_sso': typeof Login_ssoRoute
@@ -847,6 +855,7 @@ export interface FileRoutesById {
   '/_onboarding': typeof OnboardingRouteWithChildren
   '/adminsetup': typeof AdminsetupRoute
   '/apps': typeof AppsRoute
+  '/features': typeof FeaturesRoute
   '/login': typeof LoginRouteWithChildren
   '/login_openid': typeof Login_openidRoute
   '/login_sso': typeof Login_ssoRoute
@@ -950,6 +959,7 @@ export interface FileRouteTypes {
     | '/'
     | '/adminsetup'
     | '/apps'
+    | '/features'
     | '/login'
     | '/login_openid'
     | '/login_sso'
@@ -1051,6 +1061,7 @@ export interface FileRouteTypes {
     | '/'
     | '/adminsetup'
     | '/apps'
+    | '/features'
     | '/login'
     | '/login_openid'
     | '/login_sso'
@@ -1155,6 +1166,7 @@ export interface FileRouteTypes {
     | '/_onboarding'
     | '/adminsetup'
     | '/apps'
+    | '/features'
     | '/login'
     | '/login_openid'
     | '/login_sso'
@@ -1260,6 +1272,7 @@ export interface RootRouteChildren {
   OnboardingRoute: typeof OnboardingRouteWithChildren
   AdminsetupRoute: typeof AdminsetupRoute
   AppsRoute: typeof AppsRoute
+  FeaturesRoute: typeof FeaturesRoute
   LoginRoute: typeof LoginRouteWithChildren
   Login_openidRoute: typeof Login_openidRoute
   Login_ssoRoute: typeof Login_ssoRoute
@@ -1327,6 +1340,13 @@ declare module '@tanstack/react-router' {
       path: '/apps'
       fullPath: '/apps'
       preLoaderRoute: typeof AppsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features': {
+      id: '/features'
+      path: '/features'
+      fullPath: '/features'
+      preLoaderRoute: typeof FeaturesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -2191,6 +2211,7 @@ const rootRouteChildren: RootRouteChildren = {
   OnboardingRoute: OnboardingRouteWithChildren,
   AdminsetupRoute: AdminsetupRoute,
   AppsRoute: AppsRoute,
+  FeaturesRoute: FeaturesRoute,
   LoginRoute: LoginRouteWithChildren,
   Login_openidRoute: Login_openidRoute,
   Login_ssoRoute: Login_ssoRoute,

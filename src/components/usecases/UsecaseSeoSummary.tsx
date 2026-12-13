@@ -1,4 +1,13 @@
-import { PUBLIC_USECASES, usecaseFlowText, usecasePath, type PublicUsecase } from '@/lib/usecaseSeo';
+import {
+  PUBLIC_USECASES,
+  SUPPORT_EMAIL,
+  SUPPORT_TEXT,
+  SUPPORT_URL,
+  USECASE_SETUP_TEXT,
+  usecaseFlowText,
+  usecasePath,
+  type PublicUsecase,
+} from '@/lib/usecaseSeo';
 
 /**
  * Server-rendered text for one usecase. The usecase itself opens in a panel
@@ -43,6 +52,13 @@ export const UsecaseSeoSummary = ({ usecase }: { usecase: PublicUsecase }) => (
         </p>
       </>
     )}
+    <h2>One-click setup</h2>
+    <p>{USECASE_SETUP_TEXT}</p>
+    <h2>Human support</h2>
+    <p>
+      {SUPPORT_TEXT} Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> or use the{' '}
+      <a href={SUPPORT_URL}>contact page</a>.
+    </p>
     {usecase.tags.length > 0 && <p>Tags: {usecase.tags.join(', ')}</p>}
     <nav aria-label="More usecases">
       <ul>

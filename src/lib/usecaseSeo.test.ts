@@ -6,7 +6,10 @@ import {
   PUBLIC_USECASES,
   findPublicUsecase,
   usecaseLlmsLines,
+  SUPPORT_TEXT,
+  USECASE_SETUP_TEXT,
   usecaseSeoDescription,
+  usecaseSeoTitle,
   usecaseStructuredData,
 } from './usecaseSeo';
 
@@ -66,5 +69,13 @@ describe('usecase details for crawlers and agents', () => {
   it('lists every public usecase in /llms.txt', () => {
     const llms = readFileSync(resolve(process.cwd(), 'public/llms.txt'), 'utf8');
     for (const line of usecaseLlmsLines()) expect(llms).toContain(line);
+  });
+
+  it('tells searchers that setup is one click and that a human team can be reached', () => {
+    const usecase = findPublicUsecase('email_reports')!;
+    expect(usecaseSeoTitle(usecase)).toBe('Email reports: One-Click Security Automation');
+    expect(USECASE_SETUP_TEXT).toContain('one click');
+    expect(SUPPORT_TEXT).toContain('human team');
+    expect(usecaseStructuredData(usecase).publisher.contactPoint.email).toBe('support@shuffler.io');
   });
 });

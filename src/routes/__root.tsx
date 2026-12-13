@@ -179,6 +179,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           name: "Shuffle Security",
           url: "https://shuffle.security",
           logo: "https://shuffle.security/favicon.ico",
+          contactPoint: {
+            "@type": "ContactPoint",
+            contactType: "customer support",
+            email: "support@shuffler.io",
+            url: "https://shuffler.io/contact?category=support",
+          },
           sameAs: [
             "https://twitter.com/shuffleio",
             "https://github.com/shuffle",

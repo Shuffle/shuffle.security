@@ -17,6 +17,16 @@ import { USECASE_SHARE_IMAGES } from '@/lib/usecaseShareImages';
 
 const BASE_URL = 'https://shuffle.security';
 
+/** How a usecase is switched on, as told to search engines and agents. */
+export const USECASE_SETUP_TEXT =
+  'Enable this usecase with one click from the Usecases page once your tools are connected. Shuffle Security sets up the automation for you, so there is no workflow to build by hand.';
+
+/** How visitors reach the team. Same contact points the product itself links to. */
+export const SUPPORT_EMAIL = 'support@shuffler.io';
+export const SUPPORT_URL = 'https://shuffler.io/contact?category=support';
+export const SUPPORT_TEXT =
+  'Shuffle Security is supported by a human team. If you get stuck during setup, you can reach us directly by email or through the contact page.';
+
 export interface UsecaseToolGroup {
   role: 'source' | 'destination';
   label: string;
@@ -122,7 +132,7 @@ export const usecasePath = (u: Pick<PublicUsecase, 'slug'>): string => `/usecase
 export const usecaseFlowText = (u: PublicUsecase): string =>
   `${u.source ?? 'Shuffle'} to ${u.targets.join(' and ')}`;
 
-export const usecaseSeoTitle = (u: PublicUsecase): string => `${u.label}: Security Automation Usecase`;
+export const usecaseSeoTitle = (u: PublicUsecase): string => `${u.label}: One-Click Security Automation`;
 
 export const usecaseSeoDescription = (u: PublicUsecase, max = 155): string => {
   const clean = u.description.replace(/\s+/g, ' ').trim();
@@ -147,7 +157,12 @@ export const usecaseStructuredData = (u: PublicUsecase) => ({
   mentions: u.tools.flatMap((t) => t.examples.map((name) => ({ '@type': 'SoftwareApplication', name }))),
   isPartOf: { '@type': 'CollectionPage', name: 'Security automation usecases', url: `${BASE_URL}/usecases` },
   ...(u.image ? { image: u.image } : {}),
-  publisher: { '@type': 'Organization', name: 'Shuffle Security', url: BASE_URL },
+  publisher: {
+    '@type': 'Organization',
+    name: 'Shuffle Security',
+    url: BASE_URL,
+    contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: SUPPORT_EMAIL, url: SUPPORT_URL },
+  },
 });
 
 /** The usecase list as plain Markdown lines for /llms.txt. */

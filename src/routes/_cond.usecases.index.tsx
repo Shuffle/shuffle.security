@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { routeMeta } from '@/lib/routeMeta';
 import { UsecasesPage } from '@/components/routing/UsecasesRoute';
 
-const TITLE = "Security Automation Usecases";
-const DESCRIPTION = "Browse ready-made detection, response and enrichment usecases for your security stack.";
+const TITLE = "One-Click Security Automation Usecases";
+const DESCRIPTION = "Ready-made detection, response and enrichment usecases you enable with one click, backed by a human support team.";
 
 const UsecasesIndexPage = () => <UsecasesPage pageMeta={{ title: TITLE, description: DESCRIPTION }} />;
 

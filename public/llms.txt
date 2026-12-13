@@ -30,6 +30,8 @@ Shuffle Security consolidates alerts and cases as Incidents (OCSF 2005), runs AI
 
 Pre-built security automations. Each page describes the data flow, the tools it connects and how an AI agent handles it.
 
+Each usecase is enabled with one click from the Usecases page once the tools are connected; no workflow has to be built by hand. Shuffle Security is supported by a human team: email support@shuffler.io or use https://shuffler.io/contact?category=support.
+
 - [Email reports](/usecases/email_reports): Email to Cases. User-reported phishing emails create cases for triage. Automating intake with deduplication and auto-enrichment drastically cuts analyst workload.
 - [SIEM alerts](/usecases/siem_alerts): SIEM to Cases. SIEM-generated alerts are the primary trigger for new cases. Automating this flow ensures no critical detection goes uninvestigated and reduces mean time to respond (MTTR).
 - [EDR alerts](/usecases/edr_alerts): EDR to Cases. EDR-generated alerts (malware detections, suspicious process executions, ransomware behavior) are forwarded directly to Case Management to open or update incidents, bypassing the SIEM for faster response on high-confidence endpoint detections.

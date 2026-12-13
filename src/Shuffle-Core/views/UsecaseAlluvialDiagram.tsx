@@ -430,8 +430,14 @@ function AppBubble({
   isVuln?: boolean;
   isNotification?: boolean;
 }) {
-  const [failedIcon, setFailedIcon] = useState<string | null>(null);
+  const [failedIcons, setFailedIcons] = useState<string[]>([]);
   const [loadedIcon, setLoadedIcon] = useState<string | null>(null);
+  // The app's own image wins; when it has none (or it fails to load) the shared
+  // logo lookup by name is used, so e.g. "Qualys API" still gets its logo.
+  const namedIcon = publicAppImage(app.name);
+  const icon = app.icon && !failedIcons.includes(app.icon)
+    ? app.icon
+    : (namedIcon && !failedIcons.includes(namedIcon) ? namedIcon : '');
   const [hovered, setHovered] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -526,8 +532,8 @@ function AppBubble({
         >
           <Webhook size={size * 0.5} />
         </Avatar>
-      ) : app.icon && app.icon !== failedIcon ? (<>
-        {loadedIcon !== app.icon && (
+      ) : icon ? (<>
+        {loadedIcon !== icon && (
           <Box
             className="shuffle-alluvial-logo-loading"
             role="status"
@@ -537,10 +543,10 @@ function AppBubble({
         )}
         <Box
           component="img"
-          src={app.icon}
+          src={icon}
           alt={displayName}
-          onError={() => setFailedIcon(app.icon)}
-          onLoad={() => setLoadedIcon(app.icon)}
+          onError={() => setFailedIcons(prev => (prev.includes(icon) ? prev : [...prev, icon]))}
+          onLoad={() => setLoadedIcon(icon)}
           width={size}
           height={size}
           sx={{
@@ -550,7 +556,7 @@ function AppBubble({
             objectFit: 'contain',
             backgroundColor: 'hsl(var(--muted))',
             p: 0.5,
-            opacity: loadedIcon === app.icon ? (disabled ? 0.3 : (highlighted || isSample ? 1 : 0.7)) : 0,
+            opacity: loadedIcon === icon ? (disabled ? 0.3 : (highlighted || isSample ? 1 : 0.7)) : 0,
             transition: 'opacity 240ms ease',
             '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
             filter: disabled ? 'grayscale(100%)' : 'none',

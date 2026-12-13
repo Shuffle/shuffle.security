@@ -30,6 +30,8 @@ describe('publicAppImages', () => {
 
   it('gives Qualys, which is missing from the app catalog, a hosted logo', () => {
     expect(publicAppImage('Qualys')).toMatch(/^https:\/\/shuffle\.security\/.+qualys-logo\.png$/);
+    expect(publicAppImage('Qualys API')).toBe(publicAppImage('Qualys'));
+    expect(publicAppImage('Qualys_API')).toBe(publicAppImage('Qualys'));
   });
 
   it('returns an empty string for unknown apps', () => {

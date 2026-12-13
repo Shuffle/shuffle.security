@@ -15,6 +15,34 @@ export const UsecaseSeoSummary = ({ usecase }: { usecase: PublicUsecase }) => (
     <p>{usecase.description}</p>
     <h2>How an AI agent handles {usecase.label}</h2>
     <p>{usecase.agenticDescription}</p>
+    {usecase.phaseSummary && (
+      <>
+        <h2>Where it fits</h2>
+        <p>
+          {usecase.label} belongs to step {usecase.step} of 3, {usecase.phaseLabel}: {usecase.phaseSummary}
+        </p>
+      </>
+    )}
+    {usecase.tools.length > 0 && (
+      <>
+        <h2>Tools it connects</h2>
+        <dl>
+          {usecase.tools.map((group) => (
+            <div key={`${group.role}-${group.label}`}>
+              <dt>
+                {group.role === 'source' ? 'Source' : 'Destination'}: {group.label}
+              </dt>
+              <dd>
+                {group.description} Examples: {group.examples.join(', ')}.
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <p>
+          Browse every supported integration in the <a href="/apps">app catalog</a>.
+        </p>
+      </>
+    )}
     {usecase.tags.length > 0 && <p>Tags: {usecase.tags.join(', ')}</p>}
     <nav aria-label="More usecases">
       <ul>

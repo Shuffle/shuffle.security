@@ -4,10 +4,10 @@ import { UsecasesPage } from '@/components/routing/UsecasesRoute';
 import { UsecaseSeoSummary } from '@/components/usecases/UsecaseSeoSummary';
 import {
   findPublicUsecase,
-  usecaseFlowText,
   usecasePath,
   usecaseSeoDescription,
   usecaseSeoTitle,
+  usecaseStructuredData,
 } from '@/lib/usecaseSeo';
 
 const UsecaseRoutePage = () => {
@@ -73,18 +73,7 @@ export const Route = createFileRoute("/_cond/usecases/$flowId/")({
         ...(base.scripts ?? []),
         {
           type: 'application/ld+json',
-          children: JSON.stringify({
-            '@context': 'https://schema.org',
-            '@type': 'TechArticle',
-            headline: usecaseSeoTitle(usecase),
-            name: usecase.label,
-            description: usecase.description,
-            url: `https://shuffle.security${url}`,
-            about: usecaseFlowText(usecase),
-            keywords: usecase.tags.join(', '),
-            ...(usecase.image ? { image: usecase.image } : {}),
-            publisher: { '@type': 'Organization', name: 'Shuffle Security', url: 'https://shuffle.security' },
-          }),
+          children: JSON.stringify(usecaseStructuredData(usecase)),
         },
       ],
     };

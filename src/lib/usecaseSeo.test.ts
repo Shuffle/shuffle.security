@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_USECASES, filterVisibleUsecases } from '@/Shuffle-Core/config/usecases';
-import { PUBLIC_USECASES, findPublicUsecase, usecaseSeoDescription } from './usecaseSeo';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {
+  PUBLIC_USECASES,
+  findPublicUsecase,
+  usecaseLlmsLines,
+  usecaseSeoDescription,
+  usecaseStructuredData,
+} from './usecaseSeo';
 
 describe('usecase search engine data', () => {
   it('advertises exactly the usecases a signed-out visitor sees on /usecases', () => {
@@ -31,5 +39,32 @@ describe('usecase search engine data', () => {
     for (const usecase of PUBLIC_USECASES) {
       expect(usecaseSeoDescription(usecase).length).toBeLessThanOrEqual(158);
     }
+  });
+});
+
+describe('usecase details for crawlers and agents', () => {
+  it('names the tools each usecase connects, with examples', () => {
+    for (const usecase of PUBLIC_USECASES) {
+      expect(usecase.tools.length, usecase.id).toBeGreaterThan(0);
+      expect(usecase.phaseSummary, usecase.id).not.toBe('');
+      for (const group of usecase.tools) {
+        expect(group.description, usecase.id).not.toBe('');
+        expect(group.examples.length, usecase.id).toBeGreaterThan(0);
+      }
+    }
+    const email = findPublicUsecase('email_reports');
+    expect(email?.tools.map((t) => `${t.role}:${t.label}`)).toEqual(['source:Email', 'destination:Cases']);
+  });
+
+  it('describes the usecase and its example tools in structured data', () => {
+    const data = usecaseStructuredData(findPublicUsecase('email_reports')!);
+    expect(data.url).toBe('https://shuffle.security/usecases/email_reports');
+    expect(data.abstract).toContain('agent');
+    expect(data.mentions.map((m) => m.name)).toContain('Microsoft 365');
+  });
+
+  it('lists every public usecase in /llms.txt', () => {
+    const llms = readFileSync(resolve(process.cwd(), 'public/llms.txt'), 'utf8');
+    for (const line of usecaseLlmsLines()) expect(llms).toContain(line);
   });
 });

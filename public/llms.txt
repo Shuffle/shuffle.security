@@ -26,6 +26,25 @@ Shuffle Security consolidates alerts and cases as Incidents (OCSF 2005), runs AI
 - [Infrastructure](/infrastructure): Workflow and automation infrastructure.
 - [Usecases](/usecases): Pre-built security use cases.
 
+## Usecases
+
+Pre-built security automations. Each page describes the data flow, the tools it connects and how an AI agent handles it.
+
+- [Email reports](/usecases/email_reports): Email to Cases. User-reported phishing emails create cases for triage. Automating intake with deduplication and auto-enrichment drastically cuts analyst workload.
+- [SIEM alerts](/usecases/siem_alerts): SIEM to Cases. SIEM-generated alerts are the primary trigger for new cases. Automating this flow ensures no critical detection goes uninvestigated and reduces mean time to respond (MTTR).
+- [EDR alerts](/usecases/edr_alerts): EDR to Cases. EDR-generated alerts (malware detections, suspicious process executions, ransomware behavior) are forwarded directly to Case Management to open or update incidents, bypassing the SIEM for faster response on high-confidence endpoint detections.
+- [Vulnerability Ingestion](/usecases/vulnerability_ingestion): Assets to Cases. Ingest vulnerability findings (CVEs, misconfigurations, missing patches) from your scanners into a unified inventory so they can be correlated with assets and incidents.
+- [IOC feeds](/usecases/ioc_feeds): Threat Intel to Cases. Ingest indicator of compromise (IOC) feeds from open-source intelligence (OSINT), commercial threat feeds, and ISACs into Shuffle to detect malicious IPs, domains, hashes, and URLs.
+- [Enrichment](/usecases/enrichment): Threat Intel to Cases. Threat intelligence enriches cases with reputation scores, malware families, threat actor attribution, and related IOCs — giving analysts immediate context.
+- [Vulnerability Correlation](/usecases/vulnerability_correlation): Assets to Cases. Correlate known vulnerabilities (CVEs, misconfigurations, missing patches) on affected assets with active incidents — surfacing exploitable weaknesses that elevate risk and guide containment priorities.
+- [Incident Routing Rules](/usecases/incident_routing_rules): Shuffle to Cases. Route incoming incidents to the right sub-organization based on tenant, source, severity, observables, or any field in the incident payload. Keeps multi-tenant environments tidy and ensures the right team owns each incident from the start.
+- [Notifications](/usecases/notifications): Shuffle to Communication and Cases. Automated notifications keep stakeholders informed of incident status, escalations, and required actions — critical for SLA compliance and coordination.
+- [Forward Incidents](/usecases/forward_tickets): Shuffle to Communication and Cases. Forward incident updates, status changes, and resolution notes to external ticketing systems, keeping all platforms in sync and ensuring stakeholders on other tools stay informed.
+- [Assign & Escalate](/usecases/assign_escalate): Shuffle to Cases. Automatically assign incoming incidents to the right analyst based on on-call schedules, workload, and expertise. Escalate unacknowledged or aging incidents to the next tier to ensure SLA compliance.
+- [Schedules & Phone Notifications](/usecases/schedules_phone_notifications): Shuffle to Communication. Trigger phone notifications and emergency paging via the Shuffle Mobile App based on on-call team schedules, with automatic escalations across response tiers.
+- [Host Monitoring](/usecases/host_monitoring): Shuffle to Assets. Deploy host monitors to endpoints for real-time telemetry collection, compliance checks, and on-demand response action execution. Monitors enable direct interaction with hosts during investigations and continuous visibility into endpoint state.
+- [AI Incident Handling](/usecases/ai_incident_handling): Shuffle to Cases. Hand off new incidents to an AI Agent that triages, enriches, and resolves them end-to-end — assigning owners, gathering observables, executing safe response actions, and escalating only the cases that need a human.
+
 ## Detection
 
 - [Detection](/detection): Detection overview.

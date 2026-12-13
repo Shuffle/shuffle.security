@@ -17,6 +17,13 @@ import { USECASE_SHARE_IMAGES } from '@/lib/usecaseShareImages';
 
 const BASE_URL = 'https://shuffle.security';
 
+export interface UsecaseToolGroup {
+  role: 'source' | 'destination';
+  label: string;
+  description: string;
+  examples: string[];
+}
+
 export interface PublicUsecase {
   id: string;
   /** URL segment the Usecases page itself navigates to: /usecases/{slug}. */
@@ -27,6 +34,10 @@ export interface PublicUsecase {
   tags: string[];
   step: number;
   phaseLabel: string;
+  /** What this stage of the flow is for. */
+  phaseSummary: string;
+  /** The kinds of tools involved, with what they do and examples of each. */
+  tools: UsecaseToolGroup[];
   /** Where the data comes from; null when Shuffle itself starts the flow. */
   source: string | null;
   targets: string[];
@@ -52,10 +63,19 @@ const SHUFFLE_SOURCED_TARGETS: Record<string, string[]> = {
 
 const categoryName = (id: string): string => TOOL_CATEGORIES.find((c) => c.id === id)?.label ?? id;
 
+const toolGroup = (role: UsecaseToolGroup['role'], label: string): UsecaseToolGroup[] => {
+  const category = TOOL_CATEGORIES.find((c) => c.label === label);
+  return category
+    ? [{ role, label, description: category.description, examples: category.examples }]
+    : [];
+};
+
 const toPublic = (u: Usecase): PublicUsecase => {
   const phase = FLOW_PHASES.find((p) => p.id === u.phase);
   const shuffleTargets = SHUFFLE_SOURCED_TARGETS[u.id];
   const image = USECASE_SHARE_IMAGES[u.id];
+  const source = shuffleTargets ? null : categoryName(u.source);
+  const targets = shuffleTargets ?? [categoryName(u.target)];
   return {
     id: u.id,
     slug: slugify(u.label),
@@ -65,8 +85,13 @@ const toPublic = (u: Usecase): PublicUsecase => {
     tags: u.tags,
     step: phase?.step ?? 1,
     phaseLabel: phase?.label ?? '',
-    source: shuffleTargets ? null : categoryName(u.source),
-    targets: shuffleTargets ?? [categoryName(u.target)],
+    phaseSummary: phase?.subtitle ?? '',
+    tools: [
+      ...(source ? toolGroup('source', source) : []),
+      ...targets.flatMap((label) => toolGroup('destination', label)),
+    ],
+    source,
+    targets,
     ...(image ? { image: `${BASE_URL}${image}` } : {}),
   };
 };
@@ -105,3 +130,26 @@ export const usecaseSeoDescription = (u: PublicUsecase, max = 155): string => {
   const cut = clean.slice(0, max);
   return `${cut.slice(0, cut.lastIndexOf(' ')).trimEnd()}...`;
 };
+
+/** Structured data for one usecase page, shared by the route head and tests. */
+export const usecaseStructuredData = (u: PublicUsecase) => ({
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: usecaseSeoTitle(u),
+  name: u.label,
+  description: u.description,
+  abstract: u.agenticDescription,
+  url: `${BASE_URL}${usecasePath(u)}`,
+  mainEntityOfPage: `${BASE_URL}${usecasePath(u)}`,
+  articleSection: u.phaseLabel,
+  about: usecaseFlowText(u),
+  keywords: [...u.tags, ...u.tools.map((t) => t.label)].join(', '),
+  mentions: u.tools.flatMap((t) => t.examples.map((name) => ({ '@type': 'SoftwareApplication', name }))),
+  isPartOf: { '@type': 'CollectionPage', name: 'Security automation usecases', url: `${BASE_URL}/usecases` },
+  ...(u.image ? { image: u.image } : {}),
+  publisher: { '@type': 'Organization', name: 'Shuffle Security', url: BASE_URL },
+});
+
+/** The usecase list as plain Markdown lines for /llms.txt. */
+export const usecaseLlmsLines = (): string[] =>
+  PUBLIC_USECASES.map((u) => `- [${u.label}](${usecasePath(u)}): ${usecaseFlowText(u)}. ${u.description}`);

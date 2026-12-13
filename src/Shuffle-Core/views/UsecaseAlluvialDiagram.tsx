@@ -59,6 +59,7 @@ import {
   updateAlluvialForward,
 } from './appsFetchCache';
 import shuffleInfraLogo from '../assets/shuffle-infrastructure-logo.png';
+import { publicAppImage } from '../publicAppImages';
 import shuffleIcon from '../assets/shuffle-icon.png';
 import singulAgentIcon from '../assets/singul-agent-icon.png';
 
@@ -336,9 +337,9 @@ export function findNotificationWorkflow(workflows: any[], defaultId?: string): 
 
 const SAMPLE_APPS: Record<string, { name: string; icon: string }[]> = {
   siem: [
-    { name: 'Splunk', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Splunk_1995363ec370368ed05a2882ec0ea8fc.png' },
-    { name: 'Elasticsearch', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Elasticsearch_971706758e274c2e4083f2621fb5a6f7.png' },
-    { name: 'Wazuh', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Wazuh_fb715a176a192620c25d49ba119e94e5.png' },
+    { name: 'Wazuh', icon: publicAppImage('wazuh') },
+    { name: 'SentinelOne', icon: publicAppImage('sentinelone') },
+    { name: 'Splunk', icon: publicAppImage('splunk') },
   ],
   edr: [
     { name: 'SentinelOne', icon: 'https://storage.googleapis.com/shuffle_public/app_images/SentinelOne_0373ed696a3a2cba0a2b6838068f2b80.png' },
@@ -360,12 +361,12 @@ const SAMPLE_APPS: Record<string, { name: string; icon: string }[]> = {
     { name: 'PagerDuty', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Pagerduty_7a37a91176bc5ee845a7ee46d03dcbbe.png' },
   ],
   asset_management: [
-    { name: 'Qualys', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Qualys_792dbba1bb886bfe2cb08a798544d673.png' },
+    { name: 'Qualys', icon: publicAppImage('qualys') },
     { name: 'Tenable', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Tenable_io_771804f54e195725da95ce70e0f2f01f.png' },
     { name: 'Snyk', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Snyk_29227f6a73c09b69b3f36a8d052a5127.png' },
   ],
   vulnerabilities: [
-    { name: 'Qualys', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Qualys_792dbba1bb886bfe2cb08a798544d673.png' },
+    { name: 'Qualys', icon: publicAppImage('qualys') },
     { name: 'Tenable', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Tenable_io_771804f54e195725da95ce70e0f2f01f.png' },
     { name: 'Snyk', icon: 'https://storage.googleapis.com/shuffle_public/app_images/Snyk_29227f6a73c09b69b3f36a8d052a5127.png' },
   ],

@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState, CSSProperties } from 'react';
 import { isNoAuthApp, getBuiltInAppImage } from '@/Shuffle-Core/noAuthApps';
 import { getOAuthVendorLogo } from './oauth/oauthVendors';
+import { publicAppImage } from '@/Shuffle-Core/publicAppImages';
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s_\-]+/g, '_');
 
@@ -92,12 +93,14 @@ const lookupImageByName = (name: string): Promise<string> => {
         requests: [{ indexName: 'appsearch', query: name.replace(/_/g, ' '), hitsPerPage: 5 }],
       });
       const hits = ((res as any)?.results?.[0]?.hits || []) as any[];
-      const match = hits.find((h) => h.name && norm(h.name) === key) || hits[0];
-      const url = (match?.image_url as string) || vendorLogo || '';
+      // An exact catalog match wins; a well-known app missing from the catalog
+      // (Qualys) uses its hosted logo before any loose match.
+      const exact = hits.find((h) => h.name && norm(h.name) === key);
+      const url = (exact?.image_url as string) || publicAppImage(name) || (hits[0]?.image_url as string) || vendorLogo || '';
       if (url) writePersisted(key, url);
       return url;
     } catch {
-      return vendorLogo || '';
+      return publicAppImage(name) || vendorLogo || '';
     }
   })();
 
@@ -120,7 +123,7 @@ const resolveInitialSrc = (imageUrl?: string, name?: string): string => {
     const builtInImg = getBuiltInAppImage(key) || getBuiltInAppImage(name || '');
     if (builtInImg) return builtInImg;
   }
-  return readPersistedFresh(key) || getOAuthVendorLogo(name) || '';
+  return readPersistedFresh(key) || publicAppImage(name || '') || getOAuthVendorLogo(name) || '';
 };
 
 // Stable, accessible color from a string (HSL hue 0-360).

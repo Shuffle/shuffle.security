@@ -28,6 +28,10 @@ describe('publicAppImages', () => {
     expect(publicAppImage('crowdstrike-falcon')).toBe(publicAppImage('crowdstrike_falcon'));
   });
 
+  it('gives Qualys, which is missing from the app catalog, a hosted logo', () => {
+    expect(publicAppImage('Qualys')).toMatch(/^https:\/\/shuffle\.security\/.+qualys-logo\.png$/);
+  });
+
   it('returns an empty string for unknown apps', () => {
     expect(publicAppImage('definitely_not_a_real_app_xyz')).toBe('');
     expect(publicAppImage('')).toBe('');

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { getRouteApi } from '@tanstack/react-router';
 import { Box, Button, Container, Drawer, IconButton, TextField, Typography } from '@mui/material';
 import { X as XIcon } from 'lucide-react';
 import { Link } from '@/lib/router-compat';
@@ -14,6 +15,7 @@ import { UsecaseDrawer } from '@/components/lazy/drawers';
 import { API_CONFIG } from '@/Shuffle-Core/api';
 
 const searchClient = liteClient('JNSS5CFDZZ', '33e4e3564f4f060e96e0531957bed552');
+const docsRoute = getRouteApi('/docs/');
 
 // Documentation chart: which response each kind of source tool is routed to, and the usecase behind each response.
 // Email can end up in any of the four.
@@ -32,6 +34,8 @@ const DOCS_CHART_SCALE = 1.2;
 const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecoration: 'none', fontSize: 15, overflowWrap: 'anywhere', '&:hover': { color: 'primary.main', textDecoration: 'underline' } };
 
 export default function DocsIndexPage() {
+  const { q } = docsRoute.useSearch();
+  const navigate = docsRoute.useNavigate();
   const themeContext = useTheme();
   const { isAuthenticated, userInfo, isLoading } = useAuth();
   const [activeUsecaseId, setActiveUsecaseId] = useState<string | null>(null);
@@ -60,7 +64,11 @@ export default function DocsIndexPage() {
     return () => observer.disconnect();
   }, [chartSlot]);
   const [docs, setDocs] = useState<RemoteDocEntry[]>(() => getFallbackDocs());
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(q);
+  useEffect(() => { setQuery(q); }, [q]);
+  const submitSearch = (term: string) => {
+    void navigate({ search: (previous) => ({ ...previous, q: term.trim() }) });
+  };
   const [results, setResults] = useState<DocItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState(false);
@@ -234,7 +242,9 @@ export default function DocsIndexPage() {
               </Box>
             }
             searchSlot={
-              <TextField fullWidth value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find documentation" slotProps={{ htmlInput: { 'aria-label': 'Find documentation' } }} type="search" size="small" sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'hsl(var(--card))' } }} />
+              <Box component="form" onSubmit={(event) => { event.preventDefault(); submitSearch(query); }}>
+                <TextField fullWidth value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find documentation" slotProps={{ htmlInput: { 'aria-label': 'Find documentation' } }} type="search" size="small" sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'hsl(var(--card))' } }} />
+              </Box>
             }
             searchResults={query.trim() ? (
               <Box aria-live="polite" aria-busy={searching}>
@@ -249,7 +259,7 @@ export default function DocsIndexPage() {
                   </Box>
                 ))}
                 {!searching && !searchError && results.length === 0 && <Typography sx={{ color: 'text.secondary', mb: 2 }}>No documentation or articles match your search.</Typography>}
-                <Button variant="outlined" onClick={() => setQuery('')} sx={{ height: 36, whiteSpace: 'nowrap' }}>Clear search</Button>
+                <Button variant="outlined" onClick={() => { setQuery(''); submitSearch(''); }} sx={{ height: 36, whiteSpace: 'nowrap' }}>Clear search</Button>
               </Box>
             ) : undefined}
           />

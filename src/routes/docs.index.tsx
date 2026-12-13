@@ -1,8 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router';
 import DocsIndexPage from '@/pages/docs/DocsIndexPage';
 import { routeMeta } from '@/lib/routeMeta';
+import { docsSearchSchema } from '@/lib/docsSearch';
 
 export const Route = createFileRoute('/docs/')({
+  validateSearch: docsSearchSchema,
   head: () => {
     const metadata = routeMeta({
       title: 'Shuffle Documentation',

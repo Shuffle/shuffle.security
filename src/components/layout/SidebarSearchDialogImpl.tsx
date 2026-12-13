@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { SearchDialog } from '@/Shuffle-Core';
-import { useNavigate } from '@/lib/router-compat';
+import { useLocation, useNavigate } from '@/lib/router-compat';
 import { useTheme } from '@/context/ThemeContext';
 import type { SidebarSearchDialogProps } from './SidebarSearchDialog';
+import { docsSearchHref } from '@/lib/docsSearch';
 
 interface ImplProps extends SidebarSearchDialogProps {
   /** Called once the dialog (and its own shortcut listener) is mounted. */
@@ -12,6 +13,13 @@ interface ImplProps extends SidebarSearchDialogProps {
 const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted }: ImplProps) => {
   const navigate = useNavigate();
   const { resolvedTheme } = useTheme();
+  const location = useLocation();
+  const previousLocation = useRef(location.key);
+  useEffect(() => {
+    if (previousLocation.current !== location.key) onOpenChange(false);
+    previousLocation.current = location.key;
+  }, [location.key, onOpenChange]);
+  const submitSearch = useCallback((query: string) => navigate(docsSearchHref(query)), [navigate]);
 
   useEffect(() => {
     onMounted();
@@ -24,6 +32,7 @@ const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted }: ImplProps) =
       onOpenChange={onOpenChange}
       hostPlatform="security"
       onNavigate={(path: string) => navigate(path)}
+      onSearchSubmit={submitSearch}
       enableCorrelations={true}
       theme={resolvedTheme}
     />

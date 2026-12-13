@@ -400,6 +400,8 @@ export interface SearchDialogProps {
   onOpenChange?: (open: boolean) => void;
   hostPlatform?: 'automation' | 'security' | 'auto';
   onNavigate?: (path: string) => void;
+  /** Host-owned discovery destination for Enter without a selected result and See all. */
+  onSearchSubmit?: (query: string) => void;
   enableCorrelations?: boolean;
   userdata?: any;
   theme?: 'light' | 'dark' | 'auto';
@@ -410,6 +412,7 @@ export const SearchDialog = ({
   onOpenChange,
   hostPlatform = 'auto',
   onNavigate,
+  onSearchSubmit,
   enableCorrelations = true,
   userdata,
 }: SearchDialogProps) => {
@@ -448,7 +451,7 @@ export const SearchDialog = ({
   }, [open, handleOpenChange]);
 
   const [query, setQuery] = useState('');
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(onSearchSubmit ? -1 : 0);
 
   // Asynchronous result states
   const [appResults, setAppResults] = useState<AlgoliaSearchApp[]>([]);
@@ -477,14 +480,14 @@ export const SearchDialog = ({
       setDocResults([]);
       setPublicWorkflowResults([]);
       setCorrelationResults([]);
-      setSelectedIndex(0);
+      setSelectedIndex(onSearchSubmit ? -1 : 0);
       setTimeout(() => inputRef.current?.focus(), 50);
     }
-  }, [open]);
+  }, [open, onSearchSubmit]);
 
   useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
+    setSelectedIndex(onSearchSubmit ? -1 : 0);
+  }, [query, onSearchSubmit]);
 
   // Determine current active platform
   const currentPlatform: 'automation' | 'security' = useMemo(() => {
@@ -898,10 +901,11 @@ export const SearchDialog = ({
           }
         }
       } else if (result.type === 'see_all') {
-        safeNavigate(`/search?q=${encodeURIComponent(result.query)}`);
+        if (onSearchSubmit) onSearchSubmit(result.query);
+        else safeNavigate(`/search?q=${encodeURIComponent(result.query)}`);
       }
     },
-    [currentPlatform, handleOpenChange, safeNavigate],
+    [currentPlatform, handleOpenChange, safeNavigate, onSearchSubmit],
   );
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

@@ -371,14 +371,18 @@ const DocsLanding: React.FC<DocsLandingProps> = ({
         <Box sx={{ position: 'relative' }}>{searchResults}</Box>
       ) : (
         <>
-          <Box component="section" aria-labelledby="docs-start-title" sx={{ position: 'relative', mb: 5 }}>
+          {/* Columns follow the space this section really has (sidebars and side
+              panels shrink it), not the window width. */}
+          <Box component="section" aria-labelledby="docs-start-title" sx={{ position: 'relative', mb: 5, containerType: 'inline-size' }}>
             <Typography id="docs-start-title" component="h2" sx={{ color: c.text, fontSize: 18, fontWeight: 600, mb: 2 }}>
               Start here
             </Typography>
             <Box
               sx={{
                 display: 'grid',
-                gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, minmax(0, 1fr))',
+                gridTemplateColumns: 'minmax(0, 1fr)',
+                '@container (min-width: 520px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+                '@container (min-width: 900px)': { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' },
                 gap: 2,
               }}
             >
@@ -391,6 +395,8 @@ const DocsLanding: React.FC<DocsLandingProps> = ({
                     to={resolveTarget(card.doc)}
                     sx={{
                       display: 'block',
+                      minWidth: 0,
+                      overflowWrap: 'anywhere',
                       p: 2.5,
                       borderRadius: '12px',
                       border: c.border,
@@ -422,12 +428,13 @@ const DocsLanding: React.FC<DocsLandingProps> = ({
             </Box>
           </Box>
 
-          <Box component="section" aria-label="Documentation topics" sx={{ position: 'relative', borderTop: c.border, pt: 4 }}>
+          <Box component="section" aria-label="Documentation topics" sx={{ position: 'relative', borderTop: c.border, pt: 4, containerType: 'inline-size' }}>
             <Typography sx={{ color: c.muted, fontSize: 14, mb: 3 }}>Browse all topics</Typography>
             <Box
               sx={{
                 display: 'grid',
-                gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
+                gridTemplateColumns: 'minmax(0, 1fr)',
+                '@container (min-width: 640px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
                 columnGap: 5,
                 rowGap: 4,
               }}

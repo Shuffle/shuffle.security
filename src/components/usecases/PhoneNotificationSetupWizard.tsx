@@ -16,7 +16,6 @@ import {
   TableHead,
   TableRow,
   Avatar,
-  IconButton,
   Tooltip,
   Alert,
 } from '@mui/material';
@@ -25,19 +24,11 @@ import {
   Calendar,
   Smartphone,
   Phone,
-  Volume2,
   Plus,
   ArrowRight,
   ArrowLeft,
   Search,
   CheckCircle2,
-  AlertCircle,
-  Laptop,
-  Radio,
-  Play,
-  Bell,
-  RefreshCw,
-  Shield,
 } from 'lucide-react';
 import { useUsers, User, invalidateUsersCache } from '@/hooks/useUsers';
 import { useAuth } from '@/context/AuthContext';
@@ -46,26 +37,12 @@ import {
   OnCallScheduleManager,
   OnCallUser,
 } from '@/Shuffle-Core/components/users/OnCallScheduleManager';
+import { PagerNotificationSettings } from '@/components/settings/PagerNotificationSettings';
 import { AddUserDialog } from '@/Shuffle-Core/components/users/AddUserDialog';
-import { SHUFFLE_PLAY_STORE_URL } from '@/Shuffle-Core/components/AppStoreBadges';
 import {
   fetchNotificationDevices,
-  saveNotificationDevice,
-  getLocalDeviceId,
-  getLocalDeviceName,
-  getLocalDevicePlatform,
-  resolveDevicePreferences,
   NotificationDevice,
-  findLocalDevice,
-  adoptLocalDeviceId,
 } from '@/Shuffle-Core/services/notificationDevices';
-import {
-  testPagerCall,
-  playTestSiren,
-  requestNotificationPermissions,
-  getPagerSettings,
-  dispatchCriticalPage,
-} from '@/Shuffle-Core/services/pagerNotificationService';
 
 interface PhoneNotificationSetupWizardProps {
   onWorkflowNavigate?: (workflowId: string) => void;
@@ -81,8 +58,8 @@ interface StepItem {
 
 const STEP_ITEMS: StepItem[] = [
   { id: 0, label: '1. Responders & Users', icon: Users, desc: 'Add & verify team members', disabled: false },
-  { id: 1, label: '2. Team Schedule', icon: Calendar, desc: 'Shifts & escalation tiers', disabled: true },
-  { id: 2, label: '3. Connected Devices', icon: Smartphone, desc: 'Mobile phones & paging', disabled: true },
+  { id: 1, label: '2. Team Schedule', icon: Calendar, desc: 'Shifts & escalation tiers', disabled: false },
+  { id: 2, label: '3. Connected Devices', icon: Smartphone, desc: 'Mobile phones & paging', disabled: false },
 ];
 
 export const PhoneNotificationSetupWizard: React.FC<PhoneNotificationSetupWizardProps> = ({
@@ -96,8 +73,6 @@ export const PhoneNotificationSetupWizard: React.FC<PhoneNotificationSetupWizard
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [devices, setDevices] = useState<NotificationDevice[]>([]);
   const [loadingDevices, setLoadingDevices] = useState<boolean>(false);
-  const [registeringDevice, setRegisteringDevice] = useState<boolean>(false);
-  const [playingSiren, setPlayingSiren] = useState<boolean>(false);
 
   // Load registered notification devices
   const loadDevices = useCallback(async () => {
@@ -144,103 +119,6 @@ export const PhoneNotificationSetupWizard: React.FC<PhoneNotificationSetupWizard
         u.id?.toLowerCase().includes(q)
     );
   }, [users, searchQuery]);
-
-  // Handle local push registration
-  const handleRegisterCurrentDevice = async () => {
-    setRegisteringDevice(true);
-    try {
-      const granted = await requestNotificationPermissions();
-      if (!granted) {
-        // The native app registers push itself; if this device already has a token, it worked.
-        const already = findLocalDevice(await fetchNotificationDevices(), getLocalDeviceId(), getPagerSettings().pushToken || undefined);
-        if (already?.token) {
-          const uid = userInfo?.id || (users && users[0]?.id);
-          const res = typeof uid === 'string' && uid
-            ? await saveNotificationDevice(uid, { ...already, preferences: resolveDevicePreferences(already) })
-            : { success: false, reason: 'Sign in to register this device.' };
-          if (res.success) toast.success('This device is registered for push notifications.');
-          else toast.error('Failed to register device', { description: res.reason });
-          await loadDevices();
-          return;
-        }
-        const blocked = typeof Notification !== 'undefined' && Notification.permission === 'denied';
-        toast.error(blocked ? 'Notifications are blocked' : 'Notifications are not allowed yet', {
-          description: blocked
-            ? 'Allow notifications for this site in your browser or phone settings, then try again.'
-            : undefined,
-          action: { label: blocked ? 'Try again' : 'Allow', onClick: () => void handleRegisterCurrentDevice() },
-        });
-        return;
-      }
-      // Reuse this browser's existing registration (matched by id or push token)
-      // so registering again never creates a duplicate device.
-      const pushToken = getPagerSettings().pushToken || '';
-      const registered = await fetchNotificationDevices();
-      const existing = findLocalDevice(registered, getLocalDeviceId(), pushToken || undefined);
-      if (existing?.id) adoptLocalDeviceId(existing.id);
-      const localDev: NotificationDevice = {
-        id: existing?.id || getLocalDeviceId(),
-        device_name: getLocalDeviceName(),
-        platform: getLocalDevicePlatform(),
-        token: pushToken,
-        preferences: resolveDevicePreferences(),
-      };
-      const currentUserId = userInfo?.id || (users && users[0]?.id);
-      if (typeof currentUserId === 'string' && currentUserId) {
-        const res = await saveNotificationDevice(currentUserId, localDev);
-        if (res.success) {
-          toast.success('Device registered successfully', {
-            description: `${localDev.device_name} is now connected for incident paging.`,
-          });
-          await loadDevices();
-        } else {
-          toast.error('Failed to register device', { description: res.reason });
-        }
-      } else {
-        toast.success('Notification permissions granted on this device');
-      }
-    } catch (err) {
-      toast.error('Registration error', {
-        description: err instanceof Error ? err.message : 'Unknown error',
-      });
-    } finally {
-      setRegisteringDevice(false);
-    }
-  };
-
-  const handlePlaySiren = () => {
-    setPlayingSiren(true);
-    playTestSiren(2200);
-    setTimeout(() => setPlayingSiren(false), 2300);
-  };
-
-  const handleSimulateCall = () => {
-    testPagerCall();
-    toast.info('Simulated emergency pager call triggered');
-  };
-
-  // Combine devices from /api/v1/getsettings and any embedded inside user objects
-  const allUserDevices = useMemo(() => {
-    const map = new Map<string, { device: NotificationDevice; username: string }>();
-    devices.forEach((d, idx) => {
-      const key = d.id || d.device_name || `dev-${idx}`;
-      map.set(key, { device: d, username: userInfo?.username || 'Current User' });
-    });
-
-    if (Array.isArray(users)) {
-      users.forEach((u: any) => {
-        if (Array.isArray(u.devices)) {
-          u.devices.forEach((d: NotificationDevice, dIdx: number) => {
-            const key = d.id || `${u.username}-${d.device_name || dIdx}`;
-            if (!map.has(key)) {
-              map.set(key, { device: d, username: u.username });
-            }
-          });
-        }
-      });
-    }
-    return Array.from(map.values());
-  }, [devices, users, userInfo]);
 
   return (
     <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -615,21 +493,20 @@ export const PhoneNotificationSetupWizard: React.FC<PhoneNotificationSetupWizard
           )}
 
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1 }}>
-            <Tooltip title="Coming soon" placement="top" arrow>
-              <span>
-                <Button
-                  variant="contained"
-                  disabled
-                  endIcon={<ArrowRight size={16} />}
-                  sx={{
-                    textTransform: 'none',
-                    fontWeight: 600,
-                  }}
-                >
-                  Continue to Team Schedule
-                </Button>
-              </span>
-            </Tooltip>
+            <Button
+              variant="contained"
+              onClick={() => setActiveStep(1)}
+              endIcon={<ArrowRight size={16} />}
+              sx={{
+                bgcolor: 'hsl(var(--primary))',
+                color: 'hsl(var(--primary-foreground))',
+                textTransform: 'none',
+                fontWeight: 600,
+                '&:hover': { bgcolor: 'hsl(var(--primary) / 0.9)' },
+              }}
+            >
+              Continue to Team Schedule
+            </Button>
           </Box>
         </Paper>
       )}
@@ -720,285 +597,13 @@ export const PhoneNotificationSetupWizard: React.FC<PhoneNotificationSetupWizard
                 Step 3: Connected Devices & Phone Paging
               </Typography>
               <Typography variant="body2" sx={{ color: 'hsl(var(--muted-foreground))', fontSize: '0.85rem' }}>
-                See which responders have connected devices, enable push on this device, and test siren alerts.
+                Connect this device, choose what it is paged for, and test the alerts.
               </Typography>
             </Box>
-
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<RefreshCw size={14} />}
-              onClick={loadDevices}
-              disabled={loadingDevices}
-              sx={{ textTransform: 'none' }}
-            >
-              Refresh Devices
-            </Button>
           </Box>
 
-          {/* Interactive Testing & Registration Banner */}
-          <Box
-            sx={{
-              p: 2.5,
-              borderRadius: 2,
-              border: '1px solid hsl(var(--primary) / 0.3)',
-              bgcolor: 'hsl(var(--primary) / 0.04)',
-              display: 'flex',
-              flexDirection: { xs: 'column', md: 'row' },
-              alignItems: { xs: 'flex-start', md: 'center' },
-              justifyContent: 'space-between',
-              gap: 2,
-            }}
-          >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Box
-                sx={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 1.5,
-                  bgcolor: 'hsl(var(--primary) / 0.15)',
-                  color: 'hsl(var(--primary))',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Radio size={20} />
-              </Box>
-              <Box>
-                <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'hsl(var(--foreground))' }}>
-                  Enable & Test Emergency Alerts
-                </Typography>
-                <Typography variant="caption" sx={{ color: 'hsl(var(--muted-foreground))' }}>
-                  Verify that sirens, audio chimes, and push notifications ring successfully on active responder devices.
-                </Typography>
-              </Box>
-            </Box>
-
-            <Stack direction="row" spacing={1.5} flexWrap="wrap">
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<Smartphone size={16} />}
-                onClick={handleRegisterCurrentDevice}
-                disabled={registeringDevice}
-                sx={{
-                  textTransform: 'none',
-                  borderColor: 'hsl(var(--primary) / 0.5)',
-                  color: 'hsl(var(--primary))',
-                }}
-              >
-                {registeringDevice ? 'Registering...' : 'Register this device'}
-              </Button>
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<Volume2 size={16} />}
-                onClick={handlePlaySiren}
-                disabled={playingSiren}
-                sx={{ textTransform: 'none' }}
-              >
-                {playingSiren ? 'Playing...' : 'Test Siren Audio'}
-              </Button>
-              <Button
-                variant="contained"
-                size="small"
-                startIcon={<Play size={16} />}
-                onClick={handleSimulateCall}
-                sx={{
-                  bgcolor: 'hsl(var(--primary))',
-                  color: 'hsl(var(--primary-foreground))',
-                  textTransform: 'none',
-                  fontWeight: 600,
-                  '&:hover': { bgcolor: 'hsl(var(--primary) / 0.9)' },
-                }}
-              >
-                Simulate Pager Call
-              </Button>
-            </Stack>
-          </Box>
-
-          {/* Connected Devices Table */}
-          <Box>
-            <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'hsl(var(--foreground))' }}>
-              Connected Responder Devices ({allUserDevices.length})
-            </Typography>
-
-            {loadingDevices ? (
-              <Box sx={{ py: 4, display: 'flex', justifyContent: 'center' }}>
-                <CircularProgress size={28} />
-              </Box>
-            ) : allUserDevices.length === 0 ? (
-              <Box
-                sx={{
-                  p: 3,
-                  textAlign: 'center',
-                  borderRadius: 2,
-                  border: '1px dashed hsl(var(--border))',
-                  bgcolor: 'hsl(var(--muted) / 0.2)',
-                }}
-              >
-                <Smartphone size={32} style={{ color: 'hsl(var(--muted-foreground))', marginBottom: 8 }} />
-                <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'hsl(var(--foreground))' }}>
-                  No devices connected yet
-                </Typography>
-                <Typography variant="caption" sx={{ color: 'hsl(var(--muted-foreground))', display: 'block', mb: 1.5 }}>
-                  Click &ldquo;Register this device&rdquo; above or log into the Shuffle Mobile App on iOS / Android to register devices.
-                </Typography>
-              </Box>
-            ) : (
-              <TableContainer sx={{ border: '1px solid hsl(var(--border))', borderRadius: 1.5 }}>
-                <Table size="small">
-                  <TableHead sx={{ bgcolor: 'hsl(var(--muted) / 0.5)' }}>
-                    <TableRow>
-                      <TableCell sx={{ color: 'hsl(var(--muted-foreground))', fontWeight: 600 }}>Device</TableCell>
-                      <TableCell sx={{ color: 'hsl(var(--muted-foreground))', fontWeight: 600 }}>User</TableCell>
-                      <TableCell sx={{ color: 'hsl(var(--muted-foreground))', fontWeight: 600 }}>Platform</TableCell>
-                      <TableCell sx={{ color: 'hsl(var(--muted-foreground))', fontWeight: 600 }}>Push Token</TableCell>
-                      <TableCell sx={{ color: 'hsl(var(--muted-foreground))', fontWeight: 600 }}>Preferences</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {allUserDevices.map(({ device, username }, idx) => {
-                      const platform = (device.platform || 'web').toLowerCase();
-                      const isMobile = platform === 'ios' || platform === 'android';
-                      return (
-                        <TableRow key={device.id || idx} hover>
-                          <TableCell>
-                            <Stack direction="row" spacing={1.5} alignItems="center">
-                              {isMobile ? (
-                                <Smartphone size={18} style={{ color: 'hsl(var(--primary))' }} />
-                              ) : (
-                                <Laptop size={18} style={{ color: 'hsl(var(--muted-foreground))' }} />
-                              )}
-                              <Box>
-                                <Typography variant="body2" sx={{ fontWeight: 600, color: 'hsl(var(--foreground))' }}>
-                                  {device.device_name || 'Generic Device'}
-                                </Typography>
-                                <Typography variant="caption" sx={{ color: 'hsl(var(--muted-foreground))' }}>
-                                  ID: {device.id ? device.id.slice(0, 16) + '...' : 'local'}
-                                </Typography>
-                              </Box>
-                            </Stack>
-                          </TableCell>
-                          <TableCell>
-                            <Typography variant="body2" sx={{ color: 'hsl(var(--foreground))' }}>
-                              {username}
-                            </Typography>
-                          </TableCell>
-                          <TableCell>
-                            <Chip
-                              size="small"
-                              label={platform.toUpperCase()}
-                              sx={{
-                                fontSize: '0.7rem',
-                                height: 20,
-                                bgcolor: isMobile ? 'hsl(var(--primary) / 0.12)' : 'hsl(var(--muted))',
-                                color: isMobile ? 'hsl(var(--primary))' : 'hsl(var(--foreground))',
-                                fontWeight: 600,
-                              }}
-                            />
-                          </TableCell>
-                          <TableCell>
-                            {device.token ? (
-                              <Chip
-                                size="small"
-                                icon={<CheckCircle2 size={12} />}
-                                label="Active Push"
-                                sx={{
-                                  fontSize: '0.7rem',
-                                  height: 20,
-                                  bgcolor: 'hsl(142 76% 36% / 0.15)',
-                                  color: 'hsl(142 76% 36%)',
-                                }}
-                              />
-                            ) : (
-                              <Chip
-                                size="small"
-                                icon={<AlertCircle size={12} />}
-                                label="No Token"
-                                sx={{
-                                  fontSize: '0.7rem',
-                                  height: 20,
-                                  bgcolor: 'hsl(var(--muted))',
-                                  color: 'hsl(var(--muted-foreground))',
-                                }}
-                              />
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Stack direction="row" spacing={0.5}>
-                              {device.preferences?.critical_pager !== false && (
-                                <Chip size="small" label="Pager" sx={{ fontSize: '0.65rem', height: 18 }} />
-                              )}
-                              {device.preferences?.agent_requests !== false && (
-                                <Chip size="small" label="AI" sx={{ fontSize: '0.65rem', height: 18 }} />
-                              )}
-                            </Stack>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </Box>
-
-          {/* Mobile App Information Card */}
-          <Box
-            sx={{
-              p: 2.5,
-              borderRadius: 2,
-              border: '1px solid hsl(var(--border))',
-              bgcolor: 'hsl(var(--card))',
-              display: 'flex',
-              flexDirection: { xs: 'column', sm: 'row' },
-              alignItems: { xs: 'flex-start', sm: 'center' },
-              justifyContent: 'space-between',
-              gap: 2,
-            }}
-          >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Box
-                sx={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 2,
-                  bgcolor: 'hsl(142 76% 36% / 0.15)',
-                  color: 'hsl(142 76% 36%)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Smartphone size={22} />
-              </Box>
-              <Box>
-                <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'hsl(var(--foreground))' }}>
-                  Shuffle Mobile App for iOS & Android
-                </Typography>
-                <Typography variant="body2" sx={{ color: 'hsl(var(--muted-foreground))', fontSize: '0.8rem' }}>
-                  Install the native app for lock-screen emergency sirens, volume bypass, critical notification channels, and one-tap incident escalations.
-                </Typography>
-              </Box>
-            </Box>
-
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Chip
-                label="iOS App Store — coming soon"
-                sx={{ fontSize: '0.75rem', bgcolor: 'hsl(var(--muted))', color: 'hsl(var(--muted-foreground))' }}
-              />
-              <Chip
-                label="Google Play"
-                component="a"
-                href={SHUFFLE_PLAY_STORE_URL}
-                target="_blank"
-                clickable
-                sx={{ fontSize: '0.75rem', bgcolor: 'hsl(var(--muted))', color: 'hsl(var(--foreground))' }}
-              />
-            </Stack>
-          </Box>
+          {/* The same device and paging settings shown under Users, Admin and Settings. */}
+          <PagerNotificationSettings />
 
           <Box sx={{ display: 'flex', justifyContent: 'flex-start', mt: 1 }}>
             <Button

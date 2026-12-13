@@ -233,6 +233,7 @@ export function useUnifiedSearch(
   // Flattened results for keyboard navigation
   const results: SearchResult[] = useMemo(() => {
     const list: SearchResult[] = [
+      ...appResults.map((app) => ({ type: "app" as const, app })),
       ...filteredNavItems,
       ...matchedOrgWorkflows,
       ...matchedUsecases,
@@ -240,7 +241,6 @@ export function useUnifiedSearch(
         type: "public_workflow" as const,
         workflow: w,
       })),
-      ...appResults.map((app) => ({ type: "app" as const, app })),
       ...docResults.map((d) => ({ type: "doc" as const, doc: d })),
       ...directMatchCorrelations.map((c) => ({
         type: "correlation" as const,

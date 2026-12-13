@@ -9,6 +9,7 @@ import { fetchDocsList, getInitialDocsList, getFallbackDocs, type RemoteDocEntry
 import { DocsLanding } from '@/Shuffle-Core';
 import { useUnifiedSearch } from '@/Shuffle-Core/hooks/useUnifiedSearch';
 import { searchResultPresentation } from '@/Shuffle-Core/lib/searchResultPresentation';
+import { searchResultIcon } from '@/Shuffle-Core/lib/searchResultIcon';
 import { navigateToShuffleCore } from '@/Shuffle-Core/lib/authHandoff';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
@@ -74,7 +75,10 @@ export default function DocsIndexPage() {
   const search = useUnifiedSearch(query);
   const searching = search.algoliaLoading || search.correlationsLoading;
   const searchError = search.searchError;
-  const results = search.results.map(searchResultPresentation).filter(item => item !== null);
+  const results = search.results.flatMap(result => {
+    const item = searchResultPresentation(result);
+    return item ? [{ ...item, icon: searchResultIcon(result) }] : [];
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -226,7 +230,10 @@ export default function DocsIndexPage() {
                 </Typography>
                 {results.map((item) => (
                   <Box key={`${item.kind}:${item.href}`} sx={{ mb: 3 }}>
-                    <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{item.kind}</Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'text.secondary' }}>
+                      {item.icon}
+                      <Typography sx={{ fontSize: 12 }}>{item.kind}</Typography>
+                    </Box>
                     <Typography component={Link} to={item.href} onClick={(event) => {
                       if (/^https?:/.test(item.href) && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
                         event.preventDefault();

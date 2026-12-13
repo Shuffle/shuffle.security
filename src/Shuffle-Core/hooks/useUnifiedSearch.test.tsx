@@ -151,4 +151,13 @@ describe("Unified discovery pipeline", () => {
     expect(answers.at(-1)?.appResults).toEqual([]);
     expect(answers.at(-1)?.algoliaLoading).toBe(true);
   });
+  it("places apps first, ahead of organization and community workflows", async () => {
+    await setup();
+    await render("email");
+    await settle();
+    const types = answers.at(-1)!.results.map(result => result.type);
+    expect(types[0]).toBe("app");
+    expect(types.indexOf("org_workflow")).toBeGreaterThan(types.lastIndexOf("app"));
+    expect(types.indexOf("public_workflow")).toBeGreaterThan(types.lastIndexOf("app"));
+  });
 });

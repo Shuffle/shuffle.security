@@ -12,4 +12,5 @@ Rules for files under `src/Shuffle-Core/` (published as `@shuffleio/shuffle-core
 - New report sections go into `REPORT_SECTIONS` in `components/dashboard/exportReport.ts`, and the picker rule there stays covered by `components/dashboard/exportReport.test.ts`.
 
 ## Search
+- Result ordering lives in useUnifiedSearch (apps first); popup and documentation type indicators call searchResultIcon, so presentation stays consistent without copied selectors.
 - Discovery, command palette, and search results use useUnifiedSearch; source requests and matching live only in its shared helpers, so Algolia, tenant results, debounce, and cache behavior cannot drift. Resolve session headers after hydration; full discovery results are limited only when the popup presents its preview.

@@ -23,14 +23,8 @@ import {
 } from '@mui/material';
 import {
   Search as SearchIcon,
-  Workflow,
-  Braces,
-  BookOpen,
-  Shield,
   Bot,
-  Activity,
   ArrowRight,
-  Compass,
   ExternalLink,
 } from 'lucide-react';
 import {
@@ -52,6 +46,7 @@ export { SEARCH_OPEN_EVENT };
 export * from '../lib/searchModel';
 import { useUnifiedSearch } from '../hooks/useUnifiedSearch';
 import { previewSearchResults, type SearchResult } from '../lib/searchModel';
+import { searchResultIcon } from '../lib/searchResultIcon';
 
 export interface SearchDialogProps {
   open?: boolean;
@@ -356,7 +351,7 @@ export const SearchDialog = ({
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
                     <Box sx={{ color: 'hsl(var(--muted-foreground))', display: 'flex', alignItems: 'center' }}>
-                      {item.icon}
+                      {searchResultIcon(item)}
                     </Box>
                     <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'hsl(var(--foreground))' }}>
                       {item.label}
@@ -414,13 +409,7 @@ export const SearchDialog = ({
                   }}
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                    <Activity
-                      size={16}
-                      style={{
-                        color: isEnabled ? 'hsl(var(--severity-low))' : 'hsl(var(--muted-foreground))',
-                        flexShrink: 0,
-                      }}
-                    />
+                    {searchResultIcon(item)}
                     <Box sx={{ minWidth: 0 }}>
                       <Typography
                         sx={{
@@ -519,7 +508,7 @@ export const SearchDialog = ({
                   }}
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                    <Workflow size={16} style={{ color: 'hsl(var(--primary))', flexShrink: 0 }} />
+                    {searchResultIcon(item)}
                     <Box sx={{ minWidth: 0 }}>
                       <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'hsl(var(--foreground))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {item.workflow.name}
@@ -572,7 +561,7 @@ export const SearchDialog = ({
                   }}
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                    <Compass size={16} style={{ color: 'hsl(var(--muted-foreground))', flexShrink: 0 }} />
+                    {searchResultIcon(item)}
                     <Box sx={{ minWidth: 0 }}>
                       <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'hsl(var(--foreground))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {item.workflow.name}
@@ -625,16 +614,7 @@ export const SearchDialog = ({
                   }}
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                    {item.app.image_url ? (
-                      <Box
-                        component="img"
-                        src={item.app.image_url}
-                        alt=""
-                        sx={{ width: 18, height: 18, objectFit: 'contain', flexShrink: 0 }}
-                      />
-                    ) : (
-                      <Braces size={16} style={{ color: 'hsl(var(--muted-foreground))', flexShrink: 0 }} />
-                    )}
+                    {searchResultIcon(item)}
                     <Box sx={{ minWidth: 0 }}>
                       <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'hsl(var(--foreground))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {item.app.name}
@@ -686,7 +666,7 @@ export const SearchDialog = ({
                   }}
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                    <BookOpen size={16} style={{ color: 'hsl(var(--muted-foreground))', flexShrink: 0 }} />
+                    {searchResultIcon(item)}
                     <Box sx={{ minWidth: 0 }}>
                       <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'hsl(var(--foreground))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {item.doc.label}
@@ -738,7 +718,7 @@ export const SearchDialog = ({
                   }}
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                    <Shield size={16} style={{ color: 'hsl(var(--primary))', flexShrink: 0 }} />
+                    {searchResultIcon(item)}
                     <Box sx={{ minWidth: 0 }}>
                       <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'hsl(var(--foreground))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'monospace' }}>
                         {item.correlation.key}
@@ -790,7 +770,7 @@ export const SearchDialog = ({
                   }}
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                    <SearchIcon size={14} style={{ color: 'hsl(var(--primary))' }} />
+                    {searchResultIcon(item)}
                     <Typography sx={{ fontSize: 13, fontWeight: 600, color: 'hsl(var(--primary))' }}>
                       Search all results for &ldquo;{item.query}&rdquo;
                     </Typography>

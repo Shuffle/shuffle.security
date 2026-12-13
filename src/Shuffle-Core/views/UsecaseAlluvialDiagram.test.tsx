@@ -58,6 +58,8 @@ describe('Progressive Alluvial loading', () => {
     expect(chart.getAttribute('aria-busy')).toBe('true');
     expect(chart.querySelector('svg')).not.toBeNull();
     expect(chart.textContent).toContain('Handle Phishing');
+    expect(chart.querySelectorAll('.shuffle-alluvial-slot')).toHaveLength(1);
+    expect(chart.querySelector('.shuffle-alluvial-node')).toBeNull();
   });
 
   it('renders a tool before authentication and workflows finish without replacing the chart', async () => {
@@ -67,6 +69,8 @@ describe('Progressive Alluvial loading', () => {
       { id: 'gmail', name: 'Gmail', activated: true, large_image: '/gmail.png' },
     ]))));
     expect(chart.querySelector('img[alt="Gmail"]')).not.toBeNull();
+    expect(chart.querySelector('.shuffle-alluvial-slot')).toBeNull();
+    expect(chart.querySelector('img[alt="Gmail"]')!.closest('.shuffle-alluvial-node')).not.toBeNull();
     expect(chart.getAttribute('aria-busy')).toBe('true');
     expect(container.querySelector('[aria-label="Usecase alluvial diagram"]')).toBe(chart);
     expect(chart.querySelector('svg')).toBe(svg);

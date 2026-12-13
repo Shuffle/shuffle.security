@@ -90,7 +90,23 @@ interface AppNode {
   blockReason?: string;
   /** Direct action URL to fix the blockage */
   actionUrl?: string;
+  /** Overview variant only: a slot whose tool is still being read, drawn as a pulsing placeholder. */
+  isLoading?: boolean;
 }
+
+/** Fade for a tool that just arrived on the chart, with a placeholder ghost dissolving underneath so slots never blink empty. */
+const NODE_ARRIVAL_SX = {
+  '@keyframes shuffleAlluvialNodeIn': { from: { opacity: 0 }, to: { opacity: 1 } },
+  '@keyframes shuffleAlluvialGhostOut': { from: { opacity: 0.5 }, to: { opacity: 0 } },
+  '@keyframes shuffleAlluvialSlotPulse': { '0%, 100%': { opacity: 0.3 }, '50%': { opacity: 0.6 } },
+  '& > .shuffle-alluvial-node': { animation: 'shuffleAlluvialNodeIn 420ms ease both' },
+  '& > .shuffle-alluvial-ghost': { position: 'absolute', inset: 0, borderRadius: '50%', backgroundColor: 'hsl(var(--muted))', pointerEvents: 'none', opacity: 0, animation: 'shuffleAlluvialGhostOut 420ms ease both' },
+  '& > .shuffle-alluvial-slot': { borderRadius: '50%', backgroundColor: 'hsl(var(--muted))', animation: 'shuffleAlluvialSlotPulse 1.4s ease-in-out infinite' },
+  '@media (prefers-reduced-motion: reduce)': {
+    '& > .shuffle-alluvial-node, & > .shuffle-alluvial-ghost': { animation: 'none' },
+    '& > .shuffle-alluvial-slot': { animation: 'none', opacity: 0.45 },
+  },
+} as const;
 
 export interface UsecaseAlluvialDiagramProps extends ShuffleCoreHostProps {
   /** Optional flow/usecase ID (e.g. 'vulnerability_ingestion_1') */
@@ -164,6 +180,8 @@ export interface UsecaseAlluvialDiagramProps extends ShuffleCoreHostProps {
     onNavigate?: (href: string) => void;
     /** Left column slots, top to bottom (default: email, incident, incident, vulnerability). */
     sources?: OverviewSourceKind[];
+    /** True while the host does not yet know who is signed in; slots show loading placeholders instead of examples. */
+    pending?: boolean;
   };
 }
 
@@ -2043,6 +2061,11 @@ export default function UsecaseAlluvialDiagram({
         return app ? [{ ...app, isHighlighted: true, isEnabled: true, routeKinds: [kind] }] : [];
       });
     };
+    // A slot whose tool has not been read yet keeps its place and its route, so arrivals replace it without moving anything.
+    const placeholder = (kind: OverviewSourceKind, i: number): AppNode => ({
+      id: `loading-slot-${i}`, name: '', icon: '', hasValidAuth: true, isActiveOnly: false, routeKinds: [kind], isEnabled: true, isLoading: true,
+    });
+    if (overview.pending) return slots.map(placeholder);
     if (!isLoggedIn) return examples();
 
     const isActive = (name: string) => Boolean(ingestAppNames?.has(normalizeAppName(name)) || vulnAppNames?.has(normalizeAppName(name)));
@@ -2072,12 +2095,12 @@ export default function UsecaseAlluvialDiagram({
     }
     (Object.keys(pools) as OverviewSourceKind[]).forEach(kind => pools[kind].sort((a, b) => rank(a) - rank(b)));
     const used: Record<OverviewSourceKind, number> = { email: 0, incident: 0, vulnerability: 0 };
-    const result = slots.flatMap(kind => {
+    const result = slots.flatMap((kind, i) => {
       const app = pools[kind][used[kind]++];
-      return app ? [app] : [];
+      return app ? [app] : (loading ? [placeholder(kind, i)] : []);
     });
     return result.length > 0 ? result : examples();
-  }, [overview, isLoggedIn, allApps, ingestAppNames, vulnAppNames, ingestHealth]);
+  }, [overview, isLoggedIn, loading, allApps, ingestAppNames, vulnAppNames, ingestHealth]);
 
   // An outcome is live when a flowing source of a kind it handles is on the chart.
   const overviewTargetApps = useMemo<AppNode[] | null>(() => {
@@ -2423,12 +2446,18 @@ export default function UsecaseAlluvialDiagram({
                   left: leftX - nodeSize / 2,
                   top: y - nodeSize / 2,
                   pointerEvents: 'auto',
+                  ...NODE_ARRIVAL_SX,
                 }}
                 {...(overview ? {
                   onMouseEnter: () => setHoveredKinds((app as AppNode).routeKinds ?? null),
                   onMouseLeave: () => setHoveredKinds(null),
                 } : {})}
               >
+                {(app as AppNode).isLoading ? (
+                  <Box className="shuffle-alluvial-slot" role="presentation" sx={{ width: nodeSize, height: nodeSize }} />
+                ) : (<>
+                <Box className="shuffle-alluvial-ghost" />
+                <Box className="shuffle-alluvial-node">
                 <AppBubble
                   app={app}
                   size={nodeSize}
@@ -2444,6 +2473,8 @@ export default function UsecaseAlluvialDiagram({
                   onWebhookToggled={handleWebhookToggled}
                   isVuln={isVulnFlow}
                 />
+                </Box>
+                </>)}
               </Box>
             );
           })}

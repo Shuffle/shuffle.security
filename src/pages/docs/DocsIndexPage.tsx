@@ -49,7 +49,9 @@ export default function DocsIndexPage() {
     sources: DOCS_CHART_SOURCES,
     outcomes: DOCS_CHART_OUTCOMES,
     onNavigate: (href: string) => setActiveUsecaseId(href.slice('/usecases/'.length)),
-  }), []);
+    // Until the account check answers, the slots show loading placeholders rather than examples that would be swapped out.
+    pending: isLoading,
+  }), [isLoading]);
   // Its top padding and negative bottom margin make the visible space above and below the chart equal (80px),
   // because the chart keeps unused room under its last row.
   // The chart is centered in the content column at a fixed comfortable width, shrinking to fit phones.

@@ -94,17 +94,35 @@ interface AppNode {
   isLoading?: boolean;
 }
 
+/** Visible loading bubble shared by unresolved tools and logos still downloading. */
+const LOADING_BUBBLE_SX = {
+  position: 'relative',
+  boxSizing: 'border-box',
+  borderRadius: '50%',
+  backgroundColor: 'hsl(var(--muted-foreground) / 0.12)',
+  border: '2px solid hsl(var(--muted-foreground) / 0.35)',
+  '@keyframes shuffleAlluvialSlotPulse': { '0%, 100%': { opacity: 0.65 }, '50%': { opacity: 1 } },
+  '@keyframes shuffleAlluvialSlotSpin': { to: { transform: 'rotate(360deg)' } },
+  animation: 'shuffleAlluvialSlotPulse 1.4s ease-in-out infinite',
+  '&::after': {
+    content: '""', position: 'absolute', inset: -2, borderRadius: '50%',
+    border: '2px solid transparent', borderTopColor: 'hsl(var(--primary))',
+    animation: 'shuffleAlluvialSlotSpin 1.2s linear infinite',
+  },
+  '@media (prefers-reduced-motion: reduce)': {
+    animation: 'none', opacity: 1,
+    '&::after': { animation: 'none' },
+  },
+} as const;
+
 /** Fade for a tool that just arrived on the chart, with a placeholder ghost dissolving underneath so slots never blink empty. */
 const NODE_ARRIVAL_SX = {
   '@keyframes shuffleAlluvialNodeIn': { from: { opacity: 0 }, to: { opacity: 1 } },
   '@keyframes shuffleAlluvialGhostOut': { from: { opacity: 0.5 }, to: { opacity: 0 } },
-  '@keyframes shuffleAlluvialSlotPulse': { '0%, 100%': { opacity: 0.3 }, '50%': { opacity: 0.6 } },
   '& > .shuffle-alluvial-node': { animation: 'shuffleAlluvialNodeIn 420ms ease both' },
   '& > .shuffle-alluvial-ghost': { position: 'absolute', inset: 0, borderRadius: '50%', backgroundColor: 'hsl(var(--muted))', pointerEvents: 'none', opacity: 0, animation: 'shuffleAlluvialGhostOut 420ms ease both' },
-  '& > .shuffle-alluvial-slot': { borderRadius: '50%', backgroundColor: 'hsl(var(--muted))', animation: 'shuffleAlluvialSlotPulse 1.4s ease-in-out infinite' },
   '@media (prefers-reduced-motion: reduce)': {
     '& > .shuffle-alluvial-node, & > .shuffle-alluvial-ghost': { animation: 'none' },
-    '& > .shuffle-alluvial-slot': { animation: 'none', opacity: 0.45 },
   },
 } as const;
 
@@ -500,7 +518,15 @@ function AppBubble({
         >
           <Webhook size={size * 0.5} />
         </Avatar>
-      ) : app.icon && app.icon !== failedIcon ? (
+      ) : app.icon && app.icon !== failedIcon ? (<>
+        {loadedIcon !== app.icon && (
+          <Box
+            className="shuffle-alluvial-logo-loading"
+            role="status"
+            aria-label={`Loading ${displayName} logo`}
+            sx={{ ...LOADING_BUBBLE_SX, position: 'absolute', inset: 0, width: size, height: size, pointerEvents: 'none' }}
+          />
+        )}
         <Box
           component="img"
           src={app.icon}
@@ -522,7 +548,7 @@ function AppBubble({
             filter: disabled ? 'grayscale(100%)' : 'none',
           }}
         />
-      ) : (
+      </>) : (
         <Avatar
           sx={{
             width: size,
@@ -2454,7 +2480,7 @@ export default function UsecaseAlluvialDiagram({
                 } : {})}
               >
                 {(app as AppNode).isLoading ? (
-                  <Box className="shuffle-alluvial-slot" role="presentation" sx={{ width: nodeSize, height: nodeSize }} />
+                  <Box className="shuffle-alluvial-slot" role="status" aria-label="Loading source tool" sx={{ ...LOADING_BUBBLE_SX, width: nodeSize, height: nodeSize }} />
                 ) : (<>
                 <Box className="shuffle-alluvial-ghost" />
                 <Box className="shuffle-alluvial-node">

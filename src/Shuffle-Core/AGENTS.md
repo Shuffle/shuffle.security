@@ -4,6 +4,7 @@ Rules for files under `src/Shuffle-Core/` (published as `@shuffleio/shuffle-core
 
 ## Alluvial loading
 - Keep the real chart mounted during reads; publish independent tool and workflow answers separately, with stable app-ID keys and image-local fades, so slow reads do not replace the whole chart. Tool bubbles fade in on arrival (`NODE_ARRIVAL_SX`); the overview variant holds pulsing placeholder slots while tools or the host's account check (`overview.pending`) are unresolved, instead of showing examples that get swapped out.
+- Loading bubbles use the scoped `LOADING_BUBBLE_SX` for visible outlines and motion in both themes, and remain beneath pending logos until the image loads or fails.
 
 ## Report Export
 

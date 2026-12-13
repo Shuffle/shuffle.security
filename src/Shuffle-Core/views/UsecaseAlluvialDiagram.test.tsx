@@ -85,5 +85,17 @@ describe('Progressive Alluvial loading', () => {
     expect(chart.querySelector('img[alt="Gmail"]')).toBe(image);
   });
 
+  it('keeps a loading bubble until the tool logo has actually loaded', async () => {
+    const chart = await openChart();
+    await act(async () => requests.apps?.(new Response(JSON.stringify([
+      { id: 'gmail', name: 'Gmail', activated: true, large_image: '/gmail.png' },
+    ]))));
+    const image = chart.querySelector('img[alt="Gmail"]')!;
+    expect(chart.querySelector('[aria-label="Loading Gmail logo"]')).not.toBeNull();
+    await act(async () => image.dispatchEvent(new Event('load')));
+    expect(chart.querySelector('[aria-label="Loading Gmail logo"]')).toBeNull();
+    expect(chart.querySelector('img[alt="Gmail"]')).toBe(image);
+  });
+
 
 });

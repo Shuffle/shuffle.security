@@ -2829,7 +2829,7 @@ export default function UsecaseAlluvialDiagram({
         connectionPathApps={(() => {
           const apps = searchOpen === 'left' ? sourceApps : targetApps;
           return apps
-            .filter(a => a.id !== 'webhook-ingestion' && a.name !== 'Webhook')
+            .filter(a => !(a as AppNode).isLoading && a.name.trim() !== '' && a.id !== 'webhook-ingestion' && a.name !== 'Webhook')
             .map(a => ({ name: a.name, icon: a.icon, hasValidAuth: a.hasValidAuth, isActiveOnly: a.isActiveOnly }));
         })()}
         onQuickSelect={(app) => {

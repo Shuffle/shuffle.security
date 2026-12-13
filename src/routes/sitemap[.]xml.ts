@@ -9,6 +9,9 @@ const BASE_URL = "https://shuffle.security";
 /** Public, indexable static pages. Pages marked noindex are deliberately left out. */
 const STATIC_PATHS = ["/", "/apps", "/usecases", "/mobile", "/docs", "/login", "/register"];
 
+const HOME_PRIORITY = "1.0";
+const USECASE_PRIORITY = "0.9";
+
 const escapeXml = (value: string) =>
   value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 
@@ -27,15 +30,28 @@ export const Route = createFileRoute("/sitemap.xml")({
       GET: async () => {
         try {
           const [apps, docs] = await Promise.all([fetchAllPublicApps(), fetchDocNames()]);
-          const paths = new Set<string>(STATIC_PATHS);
-          for (const name of docs) paths.add(`/docs/${encodeURIComponent(canonicalDocSlug(name))}`);
-          for (const usecase of PUBLIC_USECASES) paths.add(usecasePath(usecase));
+          // Usecases are listed right after the homepage and carry the highest
+          // priority below it; pages without a value use the standard 0.5.
+          const paths = new Map<string, string | undefined>();
+          const add = (path: string, priority?: string) => {
+            if (!paths.has(path)) paths.set(path, priority);
+          };
+          add("/", HOME_PRIORITY);
+          add("/usecases", USECASE_PRIORITY);
+          for (const usecase of PUBLIC_USECASES) add(usecasePath(usecase), USECASE_PRIORITY);
+          for (const path of STATIC_PATHS) add(path);
+          for (const name of docs) add(`/docs/${encodeURIComponent(canonicalDocSlug(name))}`);
           for (const app of apps) {
             if (typeof app.name === "string" && app.name.trim()) {
-              paths.add(`/apps/${encodeURIComponent(appSlug(app.name))}`);
+              add(`/apps/${encodeURIComponent(appSlug(app.name))}`);
             }
           }
-          const urls = [...paths].map((p) => `<url><loc>${escapeXml(BASE_URL + p)}</loc></url>`).join("");
+          const urls = [...paths]
+            .map(
+              ([p, priority]) =>
+                `<url><loc>${escapeXml(BASE_URL + p)}</loc>${priority ? `<priority>${priority}</priority>` : ""}</url>`,
+            )
+            .join("");
           return new Response(
             `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`,
             { headers: { "Content-Type": "application/xml", "Cache-Control": "public, max-age=3600" } },

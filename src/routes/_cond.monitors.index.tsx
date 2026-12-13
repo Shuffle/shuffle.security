@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy } from 'react';
-import { routeMeta } from '@/lib/routeMeta';
+import { productPageMeta } from '@/lib/productPageSeo';
 import MonitorsPage from '@/pages/dashboard/MonitorsPage';
 import { useAuth } from '@/context/AuthContext';
 import { useSearchParams } from '@/lib/router-compat';
@@ -20,11 +20,6 @@ const MonitorsRoute = () => {
 
 export const Route = createFileRoute("/_cond/monitors/")({
   head: () =>
-    routeMeta({
-      title: "Host monitors",
-      description: "Deploy and manage host monitors for compliance and vulnerability data.",
-      url: "/monitors",
-      noindex: true,
-    }),
+    productPageMeta("/monitors"),
   component: MonitorsRoute,
 });

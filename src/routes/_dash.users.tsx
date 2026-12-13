@@ -1,14 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { routeMeta } from '@/lib/routeMeta';
+import { productPageMeta } from '@/lib/productPageSeo';
 import UsersPage from '@/pages/dashboard/UsersPage';
 
 export const Route = createFileRoute("/_dash/users")({
   head: () =>
-    routeMeta({
-      title: "Users",
-      description: "Manage users, roles and AI agent coverage in your organization.",
-      url: "/users",
-      noindex: true,
-    }),
+    productPageMeta("/users"),
   component: UsersPage,
 });

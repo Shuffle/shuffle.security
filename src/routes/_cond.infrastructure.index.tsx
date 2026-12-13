@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy } from 'react';
-import { routeMeta } from '@/lib/routeMeta';
+import { productPageMeta } from '@/lib/productPageSeo';
 import InfrastructurePage from '@/pages/dashboard/InfrastructurePage';
 import { useAuth } from '@/context/AuthContext';
 
@@ -20,11 +20,6 @@ const InfrastructureRoute = () => {
 
 export const Route = createFileRoute("/_cond/infrastructure/")({
   head: () =>
-    routeMeta({
-      title: "Infrastructure",
-      description: "Manage ingestion, forwarding and the apps that power your automation.",
-      url: "/infrastructure",
-      noindex: true,
-    }),
+    productPageMeta("/infrastructure"),
   component: InfrastructureRoute,
 });

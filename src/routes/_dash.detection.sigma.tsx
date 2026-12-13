@@ -1,14 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { routeMeta } from '@/lib/routeMeta';
+import { productPageMeta } from '@/lib/productPageSeo';
 import RulesPage from '@/pages/dashboard/RulesPage';
 
 export const Route = createFileRoute("/_dash/detection/sigma")({
   head: () =>
-    routeMeta({
-      title: "Sigma rules",
-      description: "Create, edit and deploy Sigma detection rules with AI assistance.",
-      url: "/detection/sigma",
-      noindex: true,
-    }),
+    productPageMeta("/detection/sigma"),
   component: RulesPage,
 });

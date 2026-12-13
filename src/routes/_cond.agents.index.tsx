@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy } from 'react';
-import { routeMeta } from '@/lib/routeMeta';
+import { productPageMeta } from '@/lib/productPageSeo';
 import { AgentsRoute } from '@/components/routing/AgentsRoute';
 import { useAuth } from '@/context/AuthContext';
 
@@ -20,11 +20,6 @@ const AgentsPage = () => {
 
 export const Route = createFileRoute("/_cond/agents/")({
   head: () =>
-    routeMeta({
-      title: "Agent activity",
-      description: "Monitor AI agent runs, decisions and handoffs across your security operations.",
-      url: "/agents",
-      noindex: true,
-    }),
+    productPageMeta("/agents"),
   component: AgentsPage,
 });

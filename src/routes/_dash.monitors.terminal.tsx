@@ -1,14 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { routeMeta } from '@/lib/routeMeta';
+import { productPageMeta } from '@/lib/productPageSeo';
 import HostTerminalPage from '@/pages/dashboard/HostTerminalPage';
 
 export const Route = createFileRoute("/_dash/monitors/terminal")({
   head: () =>
-    routeMeta({
-      title: "Terminal",
-      description: "Run remote control actions across your monitored hosts.",
-      url: "/monitors/terminal",
-      noindex: true,
-    }),
+    productPageMeta("/monitors/terminal"),
   component: HostTerminalPage,
 });

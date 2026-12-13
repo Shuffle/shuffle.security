@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy } from 'react';
-import { routeMeta } from '@/lib/routeMeta';
+import { productPageMeta } from '@/lib/productPageSeo';
 import { DashboardPage } from '@/components/routing/routeShims';
 import { useAuth } from '@/context/AuthContext';
 
@@ -15,11 +15,6 @@ const DashboardRoute = () => {
 
 export const Route = createFileRoute("/_cond/dashboard")({
   head: () =>
-    routeMeta({
-      title: "Dashboard",
-      description: "Live overview of incidents, automation coverage, agents and vulnerabilities.",
-      url: "/dashboard",
-      noindex: true,
-    }),
+    productPageMeta("/dashboard"),
   component: DashboardRoute,
 });

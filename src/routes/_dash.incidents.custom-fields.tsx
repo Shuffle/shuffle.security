@@ -1,14 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { routeMeta } from '@/lib/routeMeta';
+import { productPageMeta } from '@/lib/productPageSeo';
 import CustomFieldsPage from '@/pages/dashboard/CustomFieldsPage';
 
 export const Route = createFileRoute("/_dash/incidents/custom-fields")({
   head: () =>
-    routeMeta({
-      title: "Custom fields",
-      description: "Define custom incident fields for your organization workflows.",
-      url: "/incidents/custom-fields",
-      noindex: true,
-    }),
+    productPageMeta("/incidents/custom-fields"),
   component: CustomFieldsPage,
 });

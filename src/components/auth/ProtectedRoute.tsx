@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useSearchParams, Link } from '@/lib/router-compat';
 import { Box, CircularProgress, Typography, useTheme, Button, useMediaQuery } from '@mui/material';
 import { useAuth } from '@/context/AuthContext';
+import { findProductPage } from '@/lib/productPageSeo';
+import { ProductPageIntro, ProductPageSummary } from '@/components/seo/ProductPageSummary';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -188,7 +190,24 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
     return <>{children}</>;
   }
 
+  // Feature pages have a public description. A visitor with no saved session
+  // (a new visitor or a search engine) reads it in place instead of being sent
+  // to sign-in; anyone who has signed in on this browser keeps the old flow.
+  const productPage = findProductPage(location.pathname);
+  const fullTarget = location.pathname + (location.search || '');
+  if (productPage && hydrated && knownLoggedOut && !isAuthenticated) {
+    return <ProductPageIntro page={productPage} signInHref={`/login?view=${encodeURIComponent(fullTarget)}`} />;
+  }
+
   if (isLoading || !hydrated || (!isAuthenticated && sessionCheckError)) {
+    if (productPage) {
+      return (
+        <>
+          <ProductPageSummary page={productPage} />
+          <AuthCheckingOverlay key={isLoading ? 'checking' : 'failed'} isMobile={isMobile} knownLoggedOut={knownLoggedOut} hydrated={hydrated} failed={hydrated && !isLoading && sessionCheckError} onRetry={retrySessionCheck} />
+        </>
+      );
+    }
     return <AuthCheckingOverlay key={isLoading ? 'checking' : 'failed'} isMobile={isMobile} knownLoggedOut={knownLoggedOut} hydrated={hydrated} failed={hydrated && !isLoading && sessionCheckError} onRetry={retrySessionCheck} />;
   }
 
@@ -199,7 +218,6 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
     if (AUTH_PATHS.has(location.pathname)) {
       return null;
     }
-    const fullTarget = location.pathname + (location.search || '');
     if (typeof window !== 'undefined') {
       try {
         sessionStorage.setItem('shuffle_redirect_after_login', fullTarget);

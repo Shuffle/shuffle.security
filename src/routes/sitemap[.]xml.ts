@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PUBLIC_USECASES, usecasePath } from '@/lib/usecaseSeo';
 import { fetchAllPublicApps } from "@/lib/appCatalog.server";
 import { appSlug } from "@/lib/appSlug";
+import { PUBLIC_PRODUCT_PAGES } from '@/lib/productPageSeo';
 import { canonicalDocSlug } from '@/lib/docsCanonical';
 
 const BASE_URL = "https://shuffle.security";
@@ -40,6 +41,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           add("/usecases", USECASE_PRIORITY);
           for (const usecase of PUBLIC_USECASES) add(usecasePath(usecase), USECASE_PRIORITY);
           for (const path of STATIC_PATHS) add(path);
+          for (const page of PUBLIC_PRODUCT_PAGES) add(page.path);
           for (const name of docs) add(`/docs/${encodeURIComponent(canonicalDocSlug(name))}`);
           for (const app of apps) {
             if (typeof app.name === "string" && app.name.trim()) {

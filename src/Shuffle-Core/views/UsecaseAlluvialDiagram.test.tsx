@@ -35,14 +35,16 @@ vi.mock('@/lib/router-compat', () => ({
 
 let root: Root;
 let container: HTMLDivElement;
-async function openChart() {
+async function openChart(variant: 'overview' | 'standard' | 'notifications' | 'locked' = 'overview') {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => root.render(<UsecaseAlluvialDiagram
     isLoggedIn hideAddControls
-    sourceCategory="email" targetCategory="case_management"
-    overview={{ sources: ['email'], outcomes: [{ label: 'Handle Phishing', kinds: ['email'] }] }}
+    sourceCategory={variant === 'notifications' || variant === 'locked' ? 'case_management' : 'email'}
+    targetCategory={variant === 'notifications' ? 'communication' : 'case_management'}
+    lockSource={variant === 'locked'}
+    {...(variant === 'overview' ? { overview: { sources: ['email' as const], outcomes: [{ label: 'Handle Phishing', kinds: ['email' as const] }] } } : {})}
   />));
   return container.querySelector('[aria-label="Usecase alluvial diagram"]')!;
 }
@@ -53,6 +55,38 @@ afterEach(async () => {
 });
 
 describe('Progressive Alluvial loading', () => {
+  it('shows loading bubbles on both sides and keeps the webhook pending until workflows arrive', async () => {
+    const chart = await openChart('standard');
+    const svg = chart.querySelector('svg');
+    expect(chart.querySelectorAll('[aria-label="Loading source tool"]')).toHaveLength(3);
+    expect(chart.querySelectorAll('[aria-label="Loading destination tool"]')).toHaveLength(2);
+    await act(async () => requests.apps?.(new Response(JSON.stringify([
+      { id: 'gmail', name: 'Gmail', activated: true, large_image: '/gmail.png' },
+      { id: 'jira', name: 'Jira', activated: true, large_image: '/jira.png' },
+    ]))));
+    expect(chart.querySelector('img[alt="Gmail"]')).not.toBeNull();
+    expect(chart.querySelector('img[alt="Jira"]')).not.toBeNull();
+    expect(chart.querySelectorAll('[aria-label="Loading source tool"]')).toHaveLength(1);
+    expect(chart.querySelector('[aria-label="Loading destination tool"]')).toBeNull();
+    expect(chart.querySelector('[aria-label="Loading Jira logo"]')).not.toBeNull();
+    await act(async () => requests.workflows?.([]));
+    expect(chart.querySelector('[aria-label="Loading source tool"]')).toBeNull();
+    expect(chart.querySelector('svg')).toBe(svg);
+  });
+
+  it.each(['notifications', 'locked'] as const)('preserves the fixed source layout for %s while destinations load', async variant => {
+    const chart = await openChart(variant);
+    expect(chart.querySelector('[aria-label="Loading source tool"]')).toBeNull();
+    expect(chart.querySelectorAll('[aria-label="Loading destination tool"]')).toHaveLength(2);
+    await act(async () => {
+      requests.apps?.(new Response('[]'));
+      requests.auth?.(new Response('[]'));
+      requests.workflows?.([]);
+    });
+    expect(chart.querySelector('.shuffle-alluvial-slot')).toBeNull();
+    expect(chart.getAttribute('aria-busy')).toBe('false');
+  });
+
   it('renders the real chart immediately while every data read is pending', async () => {
     const chart = await openChart();
     expect(chart.getAttribute('aria-busy')).toBe('true');

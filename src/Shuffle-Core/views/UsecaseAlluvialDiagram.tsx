@@ -90,8 +90,15 @@ interface AppNode {
   blockReason?: string;
   /** Direct action URL to fix the blockage */
   actionUrl?: string;
-  /** Overview variant only: a slot whose tool is still being read, drawn as a pulsing placeholder. */
+  /** A slot whose tool is still being read, drawn as a pulsing placeholder. */
   isLoading?: boolean;
+}
+
+function loadingTools(side: 'source' | 'destination', count = 2): AppNode[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `loading-${side}-${i}`, name: '', icon: '', hasValidAuth: false,
+    isActiveOnly: false, isLoading: true,
+  }));
 }
 
 /** Visible loading bubble shared by unresolved tools and logos still downloading. */
@@ -1247,6 +1254,7 @@ export default function UsecaseAlluvialDiagram({
   const [notificationAppNames, setNotificationAppNames] = useState<Set<string> | null>(null);
   const [notificationWfEnabled, setNotificationWfEnabled] = useState<boolean>(true);
   const [loading, setLoading] = useState(() => !cached);
+  const [webhookLoading, setWebhookLoading] = useState(() => !cached?.webhookInfo && isLoggedIn);
   const [configurationReady, setConfigurationReady] = useState(() => Boolean(cached));
   const [webhookInfo, setWebhookInfo] = useState<{ url: string | null; exists: boolean; enabled: boolean; workflowId: string | null }>(
     () => cached?.webhookInfo || { url: null, exists: false, enabled: false, workflowId: null }
@@ -1659,7 +1667,7 @@ export default function UsecaseAlluvialDiagram({
   }, [isNotificationFlow, isForwardTicketsContext, handleToggleNotification, handleToggleForward]);
 
   useEffect(() => {
-    if (!isLoggedIn) { setLoading(false); return; }
+    if (!isLoggedIn) { setLoading(false); setWebhookLoading(false); return; }
 
     let cancelled = false;
 
@@ -1669,6 +1677,7 @@ export default function UsecaseAlluvialDiagram({
         // If we don't have any cached data at all, indicate loading
         if (!mem) {
           setLoading(true);
+          setWebhookLoading(true);
         } else if (Date.now() - mem.ts < 60_000 && !isNotificationFlow) {
           // Fresh in-memory cache hit — skip duplicate fetch on drawer open
           setLoading(false);
@@ -1795,6 +1804,7 @@ export default function UsecaseAlluvialDiagram({
           setNotificationAppNames(nextNotification);
           setNotificationWfEnabled(isNotifWfActive);
           setWebhookInfo(nextWebhook);
+          setWebhookLoading(false);
         }
         await Promise.all([authTask, appsTask]);
         if (!cancelled) {
@@ -1811,7 +1821,7 @@ export default function UsecaseAlluvialDiagram({
       } catch (err) {
         console.error('[AlluvialDiagram] fetch error:', err);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) { setLoading(false); setWebhookLoading(false); }
       }
     };
 
@@ -1843,7 +1853,8 @@ export default function UsecaseAlluvialDiagram({
     isBlocked: Boolean(webhookInfo.enabled && webhookHealth?.hasProblem),
     blockReason: webhookHealth?.primaryProblem?.description,
     actionUrl: webhookHealth?.primaryProblem?.actionUrl,
-  }), [webhookInfo, isLoggedIn, webhookHealth]);
+    isLoading: webhookLoading,
+  }), [webhookInfo, isLoggedIn, webhookHealth, webhookLoading]);
 
   // Source apps:
   // If shouldOmitSource is true (e.g. Notifications), omit the left column entirely.
@@ -1950,22 +1961,22 @@ export default function UsecaseAlluvialDiagram({
       // If user has no apps matching this category, fall back to samples
       const filtered = [...enabledNodes, ...disabledNodes].filter(a => !hiddenApps.has(a.name.toLowerCase()));
       if (filtered.length === 0) {
+        if (loading) return prependWebhook(loadingTools('source'));
         const samples = getSampleApps(categoryToFilter);
         return prependWebhook(samples.map(a => ({ ...a, isHighlighted: true, isEnabled: true })));
       }
 
       return prependWebhook(filtered);
     }
-    return prependWebhook(
-      sourceCandidates.filter(a => (matchesCategory(a.name, sourceCategory) || manualSourceApps.has(normalizeAppName(a.name)) || selectedSourceNames.has(normalizeAppName(a.name))) && !hiddenApps.has(a.name.toLowerCase())).map(a => ({
+    const matched = sourceCandidates.filter(a => (matchesCategory(a.name, sourceCategory) || manualSourceApps.has(normalizeAppName(a.name)) || selectedSourceNames.has(normalizeAppName(a.name))) && !hiddenApps.has(a.name.toLowerCase())).map(a => ({
         ...a,
         isEnabled: true,
         isBlocked: isSourceBlocked,
         blockReason: sourceBlockReason,
         actionUrl: sourceActionUrl,
-      }))
-    );
-  }, [manualSourceApps, allApps, sourceCategory, highlightCategory, ingestAppNames, vulnAppNames, isVulnFlow, isLoggedIn, guestSourceNames, guestAppIcons, hiddenApps, webhookNode, lockSource, shouldOmitSource, isForwardTicketsFlow, usecaseLabel, ingestHealth, forwardHealth]);
+      }));
+    return prependWebhook(matched.length === 0 && loading ? loadingTools('source') : matched);
+  }, [manualSourceApps, allApps, sourceCategory, highlightCategory, ingestAppNames, vulnAppNames, isVulnFlow, isLoggedIn, guestSourceNames, guestAppIcons, hiddenApps, webhookNode, lockSource, shouldOmitSource, isForwardTicketsFlow, usecaseLabel, ingestHealth, forwardHealth, loading]);
 
   // Target/destination apps: user-selectable
   const baseTargetApps = useMemo(() => {
@@ -1996,6 +2007,7 @@ export default function UsecaseAlluvialDiagram({
 
     // If user has no matching apps, fall back to samples
     if (matched.length === 0) {
+      if (loading) return loadingTools('destination');
       const samples = getSampleApps(targetCategory);
       return samples.filter(a => !hiddenApps.has(a.name.toLowerCase()));
     }
@@ -2069,7 +2081,7 @@ export default function UsecaseAlluvialDiagram({
       return [...enabledApps, ...disabledApps];
     }
     return matched;
-  }, [allApps, targetCategory, forwardAppNames, notificationAppNames, notificationWfEnabled, isNotificationFlow, isForwardTicketsFlow, isForwardTicketsContext, isLoggedIn, guestDestNames, guestAppIcons, hiddenApps, manualDestApps, notifHealth, forwardHealth]);
+  }, [allApps, targetCategory, forwardAppNames, notificationAppNames, notificationWfEnabled, isNotificationFlow, isForwardTicketsFlow, isForwardTicketsContext, isLoggedIn, guestDestNames, guestAppIcons, hiddenApps, manualDestApps, notifHealth, forwardHealth, loading]);
 
   // Overview variant: at most a handful of sources, mixing incident and vulnerability tools.
   const overviewSourceApps = useMemo<AppNode[] | null>(() => {
@@ -2571,6 +2583,7 @@ export default function UsecaseAlluvialDiagram({
                   left: rightX - nodeSize / 2,
                   top: y - nodeSize / 2,
                   pointerEvents: 'auto',
+                  ...NODE_ARRIVAL_SX,
                 }}
               >
                 {overview ? (
@@ -2594,7 +2607,11 @@ export default function UsecaseAlluvialDiagram({
                       {app.name}
                     </Typography>
                   </Box>
-                ) : (
+                ) : (app as AppNode).isLoading ? (
+                  <Box className="shuffle-alluvial-slot" role="status" aria-label="Loading destination tool" sx={{ ...LOADING_BUBBLE_SX, width: nodeSize, height: nodeSize }} />
+                ) : (<>
+                <Box className="shuffle-alluvial-ghost" />
+                <Box className="shuffle-alluvial-node">
                 <AppBubble
                   app={app}
                   size={nodeSize}
@@ -2608,7 +2625,8 @@ export default function UsecaseAlluvialDiagram({
                   onPrimaryClick={onBubbleClick ? (name, el, s) => !!onBubbleClick({ appName: name, side: s, anchorEl: el }) : undefined}
                   isNotification={isNotificationFlow}
                 />
-                )}
+                </Box>
+                </>)}
               </Box>
             );
           })}

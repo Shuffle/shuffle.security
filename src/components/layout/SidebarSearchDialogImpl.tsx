@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SearchDialog } from '@/Shuffle-Core';
 import { useLocation, useNavigate } from '@/lib/router-compat';
 import { useTheme } from '@/context/ThemeContext';
 import type { SidebarSearchDialogProps } from './SidebarSearchDialog';
 import { docsSearchHref } from '@/lib/docsSearch';
 import { isLocalSearchPath } from '@/lib/localSearchPaths';
+import { UsecaseDrawer } from '@/components/lazy/drawers';
+import { useAuth } from '@/context/AuthContext';
+import { API_CONFIG } from '@/Shuffle-Core/api';
 
 interface ImplProps extends SidebarSearchDialogProps {
   /** Called once the dialog (and its own shortcut listener) is mounted. */
@@ -14,6 +17,9 @@ interface ImplProps extends SidebarSearchDialogProps {
 const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted }: ImplProps) => {
   const navigate = useNavigate();
   const { resolvedTheme } = useTheme();
+  const { isAuthenticated, userInfo, isLoading } = useAuth();
+  // Usecase results open in the usecase sidebar on the page the reader is already on.
+  const [usecaseId, setUsecaseId] = useState<string | null>(null);
   const location = useLocation();
   const previousLocation = useRef(location.key);
   useEffect(() => {
@@ -28,6 +34,7 @@ const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted }: ImplProps) =
   }, []);
 
   return (
+    <>
     <SearchDialog
       open={open}
       onOpenChange={onOpenChange}
@@ -35,9 +42,21 @@ const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted }: ImplProps) =
       onNavigate={(path: string) => navigate(path)}
       onSearchSubmit={submitSearch}
       isLocalPath={isLocalSearchPath}
+      onOpenUsecase={setUsecaseId}
       enableCorrelations={true}
       theme={resolvedTheme}
     />
+      <UsecaseDrawer
+        open={usecaseId !== null}
+        onClose={() => setUsecaseId(null)}
+        flowId={usecaseId}
+        globalUrl={API_CONFIG.baseUrl}
+        userdata={userInfo}
+        isLoaded={!isLoading}
+        isLoggedIn={isAuthenticated}
+        theme={resolvedTheme}
+      />
+    </>
   );
 };
 

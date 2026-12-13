@@ -11,10 +11,13 @@ import {
   type Usecase,
   ACTIVE_USECASE_IDS,
   findWorkflowsForUsecase,
-  slugify,
   categoryLabel,
 } from '@/Shuffle-Core';
 import { navigateToShuffleCore } from '@/lib/authHandoff';
+import { UsecaseDrawer } from '@/components/lazy/drawers';
+import { useAuth } from '@/context/AuthContext';
+import { useTheme } from '@/context/ThemeContext';
+import { API_CONFIG } from '@/Shuffle-Core/api';
 
 type SearchCategory = 'all' | 'apps' | 'workflows' | 'usecases' | 'incidents' | 'docs' | 'pages';
 
@@ -27,6 +30,10 @@ export default function SearchPage() {
   const [inputVal, setInputVal] = useState(urlQuery);
   const [activeCategory, setActiveCategory] = useState<SearchCategory>(initialCategory);
   const navigate = useNavigate();
+  const { isAuthenticated, userInfo, isLoading: authLoading } = useAuth();
+  const { resolvedTheme } = useTheme();
+  // Usecase results open in the usecase sidebar so the reader keeps their search results.
+  const [usecaseId, setUsecaseId] = useState<string | null>(null);
 
   usePageMeta({
     title: urlQuery ? `Search: ${urlQuery}` : 'Search',
@@ -83,8 +90,7 @@ export default function SearchPage() {
   };
 
   const handleUsecaseClick = (usecase: Usecase) => {
-    const slug = slugify(usecase.label);
-    navigate(`/usecases/${slug}`);
+    setUsecaseId(usecase.id);
   };
 
   const handleOrgWorkflowClick = (wf: { id: string }) => {
@@ -553,6 +559,16 @@ export default function SearchPage() {
           </div>
         </div>
       )}
+      <UsecaseDrawer
+        open={usecaseId !== null}
+        onClose={() => setUsecaseId(null)}
+        flowId={usecaseId}
+        globalUrl={API_CONFIG.baseUrl}
+        userdata={userInfo}
+        isLoaded={!authLoading}
+        isLoggedIn={isAuthenticated}
+        theme={resolvedTheme}
+      />
     </div>
   );
 }

@@ -84,7 +84,7 @@ export default function DocsIndexPage() {
   const searchError = search.searchError;
   const results = search.results.flatMap(result => {
     const item = searchResultPresentation(result, { isLocalPath: isLocalSearchPath });
-    return item ? [{ ...item, type: result.type, icon: searchResultIcon(result), app: result.type === 'app' ? result.app : null }] : [];
+    return item ? [{ ...item, type: result.type, icon: searchResultIcon(result), app: result.type === 'app' ? result.app : null, usecaseId: result.type === 'usecase' ? result.usecase.id : null }] : [];
   });
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
@@ -251,6 +251,12 @@ export default function DocsIndexPage() {
                       if (item.app && plainClick) {
                         event.preventDefault();
                         openApp(item.app.name, { appId: item.app.objectID });
+                        return;
+                      }
+                      // Usecases open in the usecase sidebar for the same reason.
+                      if (item.usecaseId && plainClick) {
+                        event.preventDefault();
+                        setActiveUsecaseId(item.usecaseId);
                         return;
                       }
                       if (/^https?:/.test(item.href) && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {

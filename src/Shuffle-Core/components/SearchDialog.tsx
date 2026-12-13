@@ -56,6 +56,8 @@ export interface SearchDialogProps {
   onNavigate?: (path: string) => void;
   /** Host-owned discovery destination for Enter without a selected result and See all. */
   onSearchSubmit?: (query: string) => void;
+  /** Opens a usecase in the host's usecase sidebar. Without it, the usecase page is opened instead. */
+  onOpenUsecase?: (usecaseId: string) => void;
   /** Paths owned by another product that this host also serves; their results open here instead of leaving. */
   isLocalPath?: (path: string) => boolean;
   enableCorrelations?: boolean;
@@ -70,6 +72,7 @@ export const SearchDialog = ({
   onNavigate,
   onSearchSubmit,
   isLocalPath,
+  onOpenUsecase,
   enableCorrelations = true,
   userdata,
 }: SearchDialogProps) => {
@@ -174,7 +177,9 @@ export const SearchDialog = ({
         safeNavigate(`/apps/${encodeURIComponent(result.app.objectID)}`);
       } else if (result.type === 'usecase') {
         const slug = slugify(result.usecase.label);
-        if (currentPlatform === 'security') {
+        if (onOpenUsecase) {
+          onOpenUsecase(result.usecase.id);
+        } else if (currentPlatform === 'security') {
           safeNavigate(`/usecases/${slug}`);
         } else {
           navigateToShuffleSecurity(`/usecases/${slug}`, { newTab: true });
@@ -214,7 +219,7 @@ export const SearchDialog = ({
         else safeNavigate(`/search?q=${encodeURIComponent(result.query)}`);
       }
     },
-    [currentPlatform, handleOpenChange, safeNavigate, onSearchSubmit, isLocalPath],
+    [currentPlatform, handleOpenChange, safeNavigate, onSearchSubmit, isLocalPath, onOpenUsecase],
   );
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

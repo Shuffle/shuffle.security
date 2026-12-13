@@ -9,7 +9,7 @@ const loadDrawer = () => import('@/components/lazy/AppDetailDrawer');
 const AppDetailDrawer = lazy(loadDrawer);
 
 export const GlobalAppDetailDrawer = () => {
-  const { currentAppName, focusAuthentication, isOpen, closeApp } = useAppDetail();
+  const { currentAppName, currentAppId, focusAuthentication, isOpen, closeApp } = useAppDetail();
   const { resolvedTheme } = useTheme();
   const [everOpened, setEverOpened] = useState(false);
   const auth = useOptionalAuth();
@@ -27,6 +27,7 @@ export const GlobalAppDetailDrawer = () => {
         open={isOpen}
         onClose={closeApp}
         appName={currentAppName}
+        appId={currentAppId}
         focusAuthentication={focusAuthentication}
         theme={resolvedTheme}
       />

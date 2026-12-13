@@ -156,8 +156,24 @@ describe("Unified discovery pipeline", () => {
     await render("email");
     await settle();
     const types = answers.at(-1)!.results.map(result => result.type);
-    expect(types[0]).toBe("app");
+    expect(types.filter(type => type !== "nav")[0]).toBe("app");
     expect(types.indexOf("org_workflow")).toBeGreaterThan(types.lastIndexOf("app"));
     expect(types.indexOf("public_workflow")).toBeGreaterThan(types.lastIndexOf("app"));
+  });
+  it("places a matching page ahead of apps and workflows that mention the same word", async () => {
+    await setup();
+    sources.algolia.mockResolvedValue({
+      appResults: [{ objectID: "incident-app", name: "Incidents app" }],
+      docResults: [],
+      publicWorkflowResults: [{ id: "w", name: "Incidents workflow" }],
+      errors: [],
+    });
+    await render("incidents");
+    await settle();
+    const results = answers.at(-1)!.results;
+    expect(results[0]).toMatchObject({ type: "nav", label: "Incidents" });
+    const types = results.map(result => result.type);
+    expect(types.indexOf("app")).toBeGreaterThan(types.lastIndexOf("nav"));
+    expect(types.indexOf("public_workflow")).toBeGreaterThan(types.lastIndexOf("nav"));
   });
 });

@@ -233,8 +233,9 @@ export function useUnifiedSearch(
   // Flattened results for keyboard navigation
   const results: SearchResult[] = useMemo(() => {
     const list: SearchResult[] = [
-      ...appResults.map((app) => ({ type: "app" as const, app })),
+      // Pages lead, then apps, then other content: a page named after the query outranks content that mentions it.
       ...filteredNavItems,
+      ...appResults.map((app) => ({ type: "app" as const, app })),
       ...matchedOrgWorkflows,
       ...matchedUsecases,
       ...publicWorkflowResults.map((w) => ({

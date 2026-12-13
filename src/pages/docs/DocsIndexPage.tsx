@@ -13,6 +13,7 @@ import { searchResultIcon } from '@/Shuffle-Core/lib/searchResultIcon';
 import { navigateToShuffleCore } from '@/Shuffle-Core/lib/authHandoff';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
+import { useAppDetail } from '@/Shuffle-Core/AppDetailContext';
 import UsecaseAlluvialDiagram, { type UsecaseAlluvialDiagramProps } from '@/Shuffle-Core/views/UsecaseAlluvialDiagram';
 import { UsecaseDrawer } from '@/components/lazy/drawers';
 import { API_CONFIG } from '@/Shuffle-Core/api';
@@ -72,12 +73,13 @@ export default function DocsIndexPage() {
   const submitSearch = (term: string) => {
     void navigate({ search: (previous) => ({ ...previous, q: term.trim() }) });
   };
+  const { openApp } = useAppDetail();
   const search = useUnifiedSearch(query);
   const searching = search.algoliaLoading || search.correlationsLoading;
   const searchError = search.searchError;
   const results = search.results.flatMap(result => {
     const item = searchResultPresentation(result);
-    return item ? [{ ...item, icon: searchResultIcon(result) }] : [];
+    return item ? [{ ...item, icon: searchResultIcon(result), app: result.type === 'app' ? result.app : null }] : [];
   });
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
@@ -235,12 +237,19 @@ export default function DocsIndexPage() {
                       <Typography sx={{ fontSize: 12 }}>{item.kind}</Typography>
                     </Box>
                     <Typography component={Link} to={item.href} onClick={(event) => {
+                      const plainClick = !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0;
+                      // Apps open in the app sidebar so the reader stays on the search results.
+                      if (item.app && plainClick) {
+                        event.preventDefault();
+                        openApp(item.app.name, { appId: item.app.objectID });
+                        return;
+                      }
                       if (/^https?:/.test(item.href) && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
                         event.preventDefault();
                         navigateToShuffleCore(item.href, { newTab: true });
                       }
                     }} sx={{ ...linkStyle, fontWeight: 600 }}>{item.label}</Typography>
-                    {item.description && <Typography sx={{ fontSize: 14, lineHeight: 1.7, color: 'text.secondary', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
+                    {item.description && <Typography sx={{ fontSize: 14, lineHeight: 1.7, color: 'text.secondary', overflowWrap: 'anywhere', ...(item.app ? { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {}) }}>{item.description}</Typography>}
                   </Box>
                 ))}
                 {!searching && !searchError && results.length === 0 && <Typography sx={{ color: 'text.secondary', mb: 2 }}>No results match your search.</Typography>}

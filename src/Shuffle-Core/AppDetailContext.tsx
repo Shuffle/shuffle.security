@@ -2,12 +2,15 @@ import { createContext, useContext, useState, useCallback, ReactNode } from 'rea
 
 export interface AppDetailOpenOptions {
   focusAuthentication?: boolean;
+  /** Canonical app ID when the caller already has it, so the drawer skips the name lookup. */
+  appId?: string | null;
 }
 
 export interface AppDetailContextType {
   openApp: (appName: string, options?: AppDetailOpenOptions) => void;
   closeApp: () => void;
   currentAppName: string | null;
+  currentAppId?: string | null;
   focusAuthentication: boolean;
   isOpen: boolean;
 }
@@ -29,19 +32,22 @@ const AppDetailContext = createContext<AppDetailContextType>(fallbackContext);
 export const AppDetailProvider = ({ children }: { children: ReactNode }) => {
   const [currentAppName, setCurrentAppName] = useState<string | null>(null);
   const [focusAuthentication, setFocusAuthentication] = useState<boolean>(false);
+  const [currentAppId, setCurrentAppId] = useState<string | null>(null);
 
   const openApp = useCallback((appName: string, options?: AppDetailOpenOptions) => {
     setFocusAuthentication(Boolean(options?.focusAuthentication));
+    setCurrentAppId(options?.appId ?? null);
     setCurrentAppName(appName);
   }, []);
 
   const closeApp = useCallback(() => {
     setCurrentAppName(null);
+    setCurrentAppId(null);
     setFocusAuthentication(false);
   }, []);
 
   return (
-    <AppDetailContext.Provider value={{ openApp, closeApp, currentAppName, focusAuthentication, isOpen: currentAppName !== null }}>
+    <AppDetailContext.Provider value={{ openApp, closeApp, currentAppName, currentAppId, focusAuthentication, isOpen: currentAppName !== null }}>
       {children}
     </AppDetailContext.Provider>
   );

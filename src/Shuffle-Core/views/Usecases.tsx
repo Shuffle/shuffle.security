@@ -6065,6 +6065,13 @@ export interface UsecasesPageProps {
   /** Override the API base URL (e.g. "https://shuffler.io"). */
   globalUrl?: string;
   /**
+   * Host-owned page title, description, address and share image. The page
+   * rewrites these tags after loading; a host that server-renders its own
+   * (per-usecase) values passes them here so they are not replaced by the
+   * generic defaults. Omitted fields keep the defaults.
+   */
+  pageMeta?: { title?: string; description?: string; url?: string; image?: string; type?: string };
+  /**
    * Raw `/api/v1/getinfo` response body from the host app. When provided
    * the inlined getinfo probe is skipped and this object is used directly
    * (id, username, support, api_key, …).
@@ -8036,6 +8043,7 @@ export default function UsecasesPage(props: UsecasesPageProps = {}) {
     title: 'Usecases',
     description: 'Browse and configure security automation usecases and data flows.',
     url: '/usecases',
+    ...props.pageMeta,
   });
   useInjectScopedStyles();
   const { globalUrl, userdata, isLoaded, isLoggedIn, theme = 'system', renderEndpointSlot, renderUsecaseDetailSlot, renderUsecaseDetailTitle, renderUsecaseActionModal, onToggled, workflows } = props;

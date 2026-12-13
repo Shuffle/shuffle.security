@@ -50,6 +50,8 @@ const VULNERABILITY_FLOW_IDS = new Set([
 ]);
 
 interface UsecasesPageProps {
+  /** Server-rendered page details for this address; see the route files. */
+  pageMeta?: { title?: string; description?: string; url?: string; image?: string; type?: string };
   isLoaded?: boolean;
   isLoggedIn?: boolean;
   userdata?: any;

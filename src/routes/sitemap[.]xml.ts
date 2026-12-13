@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { PUBLIC_USECASES, usecasePath } from '@/lib/usecaseSeo';
 import { fetchAllPublicApps } from "@/lib/appCatalog.server";
 import { appSlug } from "@/lib/appSlug";
 import { canonicalDocSlug } from '@/lib/docsCanonical';
@@ -6,7 +7,7 @@ import { canonicalDocSlug } from '@/lib/docsCanonical';
 const BASE_URL = "https://shuffle.security";
 
 /** Public, indexable static pages. Pages marked noindex are deliberately left out. */
-const STATIC_PATHS = ["/", "/apps", "/mobile", "/docs", "/login", "/register"];
+const STATIC_PATHS = ["/", "/apps", "/usecases", "/mobile", "/docs", "/login", "/register"];
 
 const escapeXml = (value: string) =>
   value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
@@ -28,6 +29,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           const [apps, docs] = await Promise.all([fetchAllPublicApps(), fetchDocNames()]);
           const paths = new Set<string>(STATIC_PATHS);
           for (const name of docs) paths.add(`/docs/${encodeURIComponent(canonicalDocSlug(name))}`);
+          for (const usecase of PUBLIC_USECASES) paths.add(usecasePath(usecase));
           for (const app of apps) {
             if (typeof app.name === "string" && app.name.trim()) {
               paths.add(`/apps/${encodeURIComponent(appSlug(app.name))}`);

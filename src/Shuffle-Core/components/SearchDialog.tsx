@@ -47,6 +47,7 @@ export * from '../lib/searchModel';
 import { useUnifiedSearch } from '../hooks/useUnifiedSearch';
 import { previewSearchResults, type SearchResult } from '../lib/searchModel';
 import { searchResultIcon } from '../lib/searchResultIcon';
+import { isExternalNavResult } from '../lib/searchResultPresentation';
 
 export interface SearchDialogProps {
   open?: boolean;
@@ -55,6 +56,8 @@ export interface SearchDialogProps {
   onNavigate?: (path: string) => void;
   /** Host-owned discovery destination for Enter without a selected result and See all. */
   onSearchSubmit?: (query: string) => void;
+  /** Paths owned by another product that this host also serves; their results open here instead of leaving. */
+  isLocalPath?: (path: string) => boolean;
   enableCorrelations?: boolean;
   userdata?: any;
   theme?: 'light' | 'dark' | 'auto';
@@ -66,6 +69,7 @@ export const SearchDialog = ({
   hostPlatform = 'auto',
   onNavigate,
   onSearchSubmit,
+  isLocalPath,
   enableCorrelations = true,
   userdata,
 }: SearchDialogProps) => {
@@ -159,7 +163,7 @@ export const SearchDialog = ({
 
       if (result.type === 'nav') {
         const targetPlatform = result.platform;
-        if (targetPlatform === 'both' || targetPlatform === currentPlatform) {
+        if (!isExternalNavResult(result, currentPlatform, { isLocalPath })) {
           safeNavigate(result.path);
         } else if (targetPlatform === 'automation') {
           navigateToShuffleCore(result.path, { newTab: true });
@@ -210,7 +214,7 @@ export const SearchDialog = ({
         else safeNavigate(`/search?q=${encodeURIComponent(result.query)}`);
       }
     },
-    [currentPlatform, handleOpenChange, safeNavigate, onSearchSubmit],
+    [currentPlatform, handleOpenChange, safeNavigate, onSearchSubmit, isLocalPath],
   );
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -329,8 +333,7 @@ export const SearchDialog = ({
 
             // Render Nav Result
             if (item.type === 'nav') {
-              const isCrossPlatform =
-                item.platform !== 'both' && item.platform !== currentPlatform;
+              const isCrossPlatform = isExternalNavResult(item, currentPlatform, { isLocalPath });
               return (
                 <Box
                   key={`nav-${item.path}-${idx}`}

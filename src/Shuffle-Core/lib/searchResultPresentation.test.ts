@@ -15,6 +15,23 @@ describe("Shared result presentation", () => {
     expect(previewSearchResults(results)).toHaveLength(5);
     expect(results).toHaveLength(8);
   });
+  it("keeps a page link local when the host also serves that path", () => {
+    const apps: SearchResult = {
+      type: "nav",
+      label: "Apps",
+      path: "/apps",
+      icon: null,
+      group: "Automation",
+      platform: "automation",
+    };
+    const workflows: SearchResult = { ...apps, label: "Workflows", path: "/workflows" };
+    const isLocalPath = (path: string) => path === "/apps";
+    expect(searchResultPresentation(apps, { isLocalPath })?.href).toBe("/apps");
+    expect(searchResultPresentation(workflows, { isLocalPath })?.href).toBe(
+      "https://shuffler.io/workflows",
+    );
+    expect(searchResultPresentation(apps)?.href).toBe("https://shuffler.io/apps");
+  });
   it("uses canonical integration IDs and the referenced incident key for destinations", () => {
     expect(
       searchResultPresentation({

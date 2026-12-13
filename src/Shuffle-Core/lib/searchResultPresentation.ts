@@ -3,16 +3,34 @@ import { slugify } from "../config/usecases";
 import type { SearchResult } from "./searchModel";
 
 /** Security discovery destinations; workflow links continue to open in Automation. */
-export function searchResultPresentation(result: SearchResult) {
+export interface SearchLinkOptions {
+  /** Host check for a path owned by another product that also exists on the host site; such links stay local. */
+  isLocalPath?: (path: string) => boolean;
+}
+
+/** True when a page result leaves the current product. A path the host also serves always stays local. */
+export function isExternalNavResult(
+  result: Extract<SearchResult, { type: "nav" }>,
+  currentPlatform: "automation" | "security",
+  { isLocalPath }: SearchLinkOptions = {},
+): boolean {
+  if (result.platform === "both" || result.platform === currentPlatform)
+    return false;
+  return !isLocalPath?.(result.path);
+}
+
+export function searchResultPresentation(
+  result: SearchResult,
+  options: SearchLinkOptions = {},
+) {
   switch (result.type) {
     case "nav":
       return {
         label: result.label,
         kind: "Page",
-        href:
-          result.platform === "automation"
-            ? getShuffleCoreUrl(result.path)
-            : result.path,
+        href: isExternalNavResult(result, "security", options)
+          ? getShuffleCoreUrl(result.path)
+          : result.path,
         description: "",
       };
     case "app":

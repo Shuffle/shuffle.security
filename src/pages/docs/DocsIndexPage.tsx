@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getRouteApi } from '@tanstack/react-router';
-import { Box, Button, Container, Drawer, IconButton, TextField, Typography, useMediaQuery } from '@mui/material';
+import { Box, Button, Container, Divider, Drawer, IconButton, TextField, Typography, useMediaQuery } from '@mui/material';
 import { X as XIcon } from 'lucide-react';
 import { Link } from '@/lib/router-compat';
 import { LandingNavbar } from '@/components/landing/LandingNavbar';
@@ -11,6 +11,7 @@ import { useUnifiedSearch } from '@/Shuffle-Core/hooks/useUnifiedSearch';
 import { searchResultPresentation } from '@/Shuffle-Core/lib/searchResultPresentation';
 import { searchResultIcon } from '@/Shuffle-Core/lib/searchResultIcon';
 import { navigateToShuffleCore } from '@/Shuffle-Core/lib/authHandoff';
+import { isLocalSearchPath } from '@/lib/localSearchPaths';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import { useAppDetail } from '@/Shuffle-Core/AppDetailContext';
@@ -82,8 +83,8 @@ export default function DocsIndexPage() {
   const searching = search.algoliaLoading || search.correlationsLoading;
   const searchError = search.searchError;
   const results = search.results.flatMap(result => {
-    const item = searchResultPresentation(result);
-    return item ? [{ ...item, icon: searchResultIcon(result), app: result.type === 'app' ? result.app : null }] : [];
+    const item = searchResultPresentation(result, { isLocalPath: isLocalSearchPath });
+    return item ? [{ ...item, type: result.type, icon: searchResultIcon(result), app: result.type === 'app' ? result.app : null }] : [];
   });
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => {
@@ -236,8 +237,10 @@ export default function DocsIndexPage() {
                 <Typography sx={{ fontSize: 14, color: 'text.secondary', mb: 3 }}>
                   {searching ? 'Searching across Shuffle…' : searchError ? 'Some search sources could not be loaded. Available results are shown below.' : `${results.length} results`}
                 </Typography>
-                {results.map((item) => (
+                {results.map((item, index) => (
                   <Box key={`${item.kind}:${item.href}`} sx={{ mb: 3 }}>
+                    {/* A divider marks where one type of result ends and the next begins. */}
+                    {index > 0 && results[index - 1].type !== item.type && <Divider data-testid="search-type-divider" sx={{ mb: 3, borderColor: 'hsl(var(--border))' }} />}
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'text.secondary' }}>
                       {item.icon}
                       <Typography sx={{ fontSize: 12 }}>{item.kind}</Typography>

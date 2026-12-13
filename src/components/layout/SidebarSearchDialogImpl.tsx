@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from '@/lib/router-compat';
 import { useTheme } from '@/context/ThemeContext';
 import type { SidebarSearchDialogProps } from './SidebarSearchDialog';
 import { docsSearchHref } from '@/lib/docsSearch';
+import { isLocalSearchPath } from '@/lib/localSearchPaths';
 
 interface ImplProps extends SidebarSearchDialogProps {
   /** Called once the dialog (and its own shortcut listener) is mounted. */
@@ -33,6 +34,7 @@ const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted }: ImplProps) =
       hostPlatform="security"
       onNavigate={(path: string) => navigate(path)}
       onSearchSubmit={submitSearch}
+      isLocalPath={isLocalSearchPath}
       enableCorrelations={true}
       theme={resolvedTheme}
     />

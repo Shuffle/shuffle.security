@@ -78,7 +78,7 @@ export default function DocsIndexPage() {
     void navigate({ search: (previous) => ({ ...previous, q: term.trim() }) });
   };
   const { openApp } = useAppDetail();
-  const search = useUnifiedSearch(query);
+  const search = useUnifiedSearch(query, { isAuthenticated });
   const searching = search.algoliaLoading || search.correlationsLoading;
   const searchError = search.searchError;
   const results = search.results.flatMap(result => {

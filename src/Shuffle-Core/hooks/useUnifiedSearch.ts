@@ -6,6 +6,7 @@ import { getApiUrl, getAuthHeader } from "../api";
 import {
   ACTIVE_USECASE_IDS,
   findWorkflowsForUsecase,
+  filterVisibleUsecases,
   categoryLabel,
 } from "../config/usecases";
 import {
@@ -34,7 +35,7 @@ function useDebouncedQuery(query: string, delay: number) {
 /** One search pipeline for discovery and command palette, with independent source loading. */
 export function useUnifiedSearch(
   query: string,
-  { enableCorrelations = true, enabled = true } = {},
+  { enableCorrelations = true, enabled = true, isAuthenticated = true } = {},
 ) {
   const [scope, setScope] = useState<SearchRequestScope | null>(null);
   // Resolve browser-owned session and region only after hydration, updating the tenant cache key if they change.
@@ -125,7 +126,10 @@ export function useUnifiedSearch(
     if (!q) return [];
 
     const synonyms = getSynonymsForQuery(q);
-    const activeUsecases = allUsecases.filter((u) => u.animated !== false);
+    // The same catalog rule as the /usecases page, so search never offers a usecase that page does not list.
+    const activeUsecases = filterVisibleUsecases(allUsecases, {
+      isAuthenticated,
+    });
 
     const filtered = activeUsecases.filter((u) => {
       const label = (u.label || "").toLowerCase();
@@ -189,7 +193,7 @@ export function useUnifiedSearch(
         isComingSoon,
       };
     });
-  }, [query, allUsecases, allWorkflows]);
+  }, [query, allUsecases, allWorkflows, isAuthenticated]);
 
   // Synchronous filter for Navigation items with synonyms
   const filteredNavItems = useMemo((): NavResult[] => {
@@ -233,11 +237,11 @@ export function useUnifiedSearch(
   // Flattened results for keyboard navigation
   const results: SearchResult[] = useMemo(() => {
     const list: SearchResult[] = [
-      // Pages lead, then apps, then other content: a page named after the query outranks content that mentions it.
+      // Pages lead, then usecases (the product's priority), then apps, then other content.
       ...filteredNavItems,
+      ...matchedUsecases,
       ...appResults.map((app) => ({ type: "app" as const, app })),
       ...matchedOrgWorkflows,
-      ...matchedUsecases,
       ...publicWorkflowResults.map((w) => ({
         type: "public_workflow" as const,
         workflow: w,

@@ -39,6 +39,14 @@ vi.mock("./useUsecases", () => ({
         animated: true,
         tags: [],
       },
+      {
+        id: "email_hidden_1",
+        label: "Email draft usecase",
+        description: "",
+        source: "email",
+        target: "case_management",
+        tags: [],
+      },
     ],
   }),
 }));
@@ -151,12 +159,23 @@ describe("Unified discovery pipeline", () => {
     expect(answers.at(-1)?.appResults).toEqual([]);
     expect(answers.at(-1)?.algoliaLoading).toBe(true);
   });
-  it("places apps first, ahead of organization and community workflows", async () => {
+  it("finds only the usecases the Usecases page lists and places them ahead of apps", async () => {
+    await setup();
+    await render("email");
+    await settle();
+    const last = answers.at(-1)!;
+    expect(last.matchedUsecases.map((result) => result.usecase.id)).toEqual([
+      "email_case_management_1",
+    ]);
+    const types = last.results.map((result) => result.type);
+    expect(types.filter((type) => type !== "nav")[0]).toBe("usecase");
+    expect(types.indexOf("app")).toBeGreaterThan(types.lastIndexOf("usecase"));
+  });
+  it("places apps ahead of organization and community workflows", async () => {
     await setup();
     await render("email");
     await settle();
     const types = answers.at(-1)!.results.map(result => result.type);
-    expect(types.filter(type => type !== "nav")[0]).toBe("app");
     expect(types.indexOf("org_workflow")).toBeGreaterThan(types.lastIndexOf("app"));
     expect(types.indexOf("public_workflow")).toBeGreaterThan(types.lastIndexOf("app"));
   });

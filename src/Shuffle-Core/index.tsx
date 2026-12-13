@@ -211,9 +211,8 @@ export {
   SYNONYM_MAP,
   getSynonymsForQuery,
   algoliaDocToItem,
-} from "./components/SearchDialog";
+} from "./lib/searchModel";
 export type {
-  SearchDialogProps,
   SearchResult,
   NavResult,
   OrgWorkflowResult,
@@ -225,7 +224,10 @@ export type {
   AlgoliaSearchApp,
   DocItem,
   CorrelationItem,
-} from "./components/SearchDialog";
+} from "./lib/searchModel";
+
+export type { SearchDialogProps } from "./components/SearchDialog";
+export { useUnifiedSearch } from "./hooks/useUnifiedSearch";
 
 // Official App Store / Google Play badges — use anywhere the mobile app is linked.
 export { AppStoreBadges } from "./themed/AppStoreBadges";

@@ -1,39 +1,20 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { algoliasearch } from 'algoliasearch';
+import React, { useState, useEffect } from 'react';
+import { useUnifiedSearch } from '@/Shuffle-Core/hooks/useUnifiedSearch';
 import { useSearchParams, useNavigate } from '@/lib/router-compat';
 import { usePageMeta } from '@/hooks/usePageMeta';
-import { useWorkflows } from '@/hooks/useWorkflows';
 import {
-  BASE_NAV_ITEMS,
-  getSynonymsForQuery,
-  algoliaDocToItem,
-  type AlgoliaDocHit,
   type AlgoliaSearchApp,
   type DocItem,
   type CorrelationItem,
   type NavResult,
-  getApiUrl,
-  getAuthHeader,
   getShuffleCoreWorkflowUrl,
-  useUsecases,
   type Usecase,
   ACTIVE_USECASE_IDS,
   findWorkflowsForUsecase,
-  categoryLabel,
   slugify,
+  categoryLabel,
 } from '@/Shuffle-Core';
 import { navigateToShuffleCore } from '@/lib/authHandoff';
-
-const ALGOLIA_APP_ID = 'JNSS5CFDZZ';
-const ALGOLIA_API_KEY = '33e4e3564f4f060e96e0531957bed552';
-
-const algoliaClient = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_API_KEY);
-
-const NOISE_KEYS = new Set([
-  'new', 'in_progress', 'resolved', 'escalated', 'closed', 'open', 'pending',
-  'critical', 'high', 'medium', 'low', 'informational', 'info', 'warning', 'error',
-  'unknown', 'none', 'null', 'undefined', 'true', 'false',
-]);
 
 type SearchCategory = 'all' | 'apps' | 'workflows' | 'usecases' | 'incidents' | 'docs' | 'pages';
 
@@ -59,257 +40,11 @@ export default function SearchPage() {
     setInputVal(urlQuery);
   }, [urlQuery]);
 
-  // Asynchronous result states
-  const [appResults, setAppResults] = useState<AlgoliaSearchApp[]>([]);
-  const [docResults, setDocResults] = useState<DocItem[]>([]);
-  const [publicWorkflowResults, setPublicWorkflowResults] = useState<
-    { id: string; name: string; description?: string }[]
-  >([]);
-  const [correlationResults, setCorrelationResults] = useState<CorrelationItem[]>([]);
-
-  // Loading states
-  const [algoliaLoading, setAlgoliaLoading] = useState(false);
-  const [correlationsLoading, setCorrelationsLoading] = useState(false);
-
-  // In-memory tenant workflows
-  const { data: allWorkflows = [] } = useWorkflows();
-
-  // Matched tenant workflows
-  const matchedOrgWorkflows = useMemo(() => {
-    const q = urlQuery.trim().toLowerCase();
-    if (!q) return [];
-    const synonyms = getSynonymsForQuery(q);
-    return allWorkflows.filter((w) => {
-      const name = (w.name || '').toLowerCase();
-      const desc = (w.description || '').toLowerCase();
-      if (name.includes(q) || desc.includes(q)) return true;
-      return synonyms.some((syn) => name.includes(syn) || desc.includes(syn));
-    });
-  }, [urlQuery, allWorkflows]);
-
-  // In-memory active usecases from API
-  const { usecases: allUsecases = [] } = useUsecases();
-
-  // Matched active usecases
-  const matchedUsecases = useMemo(() => {
-    const q = urlQuery.trim().toLowerCase();
-    if (!q) return [];
-    const synonyms = getSynonymsForQuery(q);
-    const activeUsecases = allUsecases.filter((u) => u.animated !== false);
-
-    return activeUsecases.filter((u) => {
-      const label = (u.label || '').toLowerCase();
-      const desc = (u.description || '').toLowerCase();
-      const agenticDesc = (u.agenticDescription || '').toLowerCase();
-      const source = (u.source || '').toLowerCase();
-      const target = (u.target || '').toLowerCase();
-      const sourceLbl = categoryLabel(u.source).toLowerCase();
-      const targetLbl = categoryLabel(u.target).toLowerCase();
-      const autoLabel = (u.automationLabel || '').toLowerCase();
-      const tags = (u.tags || []).map((t) => t.toLowerCase());
-
-      if (
-        label.includes(q) ||
-        desc.includes(q) ||
-        agenticDesc.includes(q) ||
-        source.includes(q) ||
-        target.includes(q) ||
-        sourceLbl.includes(q) ||
-        targetLbl.includes(q) ||
-        autoLabel.includes(q) ||
-        tags.some((t) => t.includes(q))
-      ) {
-        return true;
-      }
-
-      if (
-        q === 'usecase' ||
-        q === 'usecases' ||
-        q === 'use case' ||
-        q === 'use cases' ||
-        q === 'blueprint' ||
-        q === 'blueprints'
-      ) {
-        return true;
-      }
-
-      return synonyms.some(
-        (syn) =>
-          label.includes(syn) ||
-          desc.includes(syn) ||
-          agenticDesc.includes(syn) ||
-          source.includes(syn) ||
-          target.includes(syn) ||
-          sourceLbl.includes(syn) ||
-          targetLbl.includes(syn) ||
-          tags.some((t) => t.includes(syn)),
-      );
-    });
-  }, [urlQuery, allUsecases]);
-
-  // Filtered system navigation pages
-  const matchedNavItems = useMemo((): NavResult[] => {
-    const q = urlQuery.trim().toLowerCase();
-    if (!q) return [];
-    const synonyms = getSynonymsForQuery(q);
-    return BASE_NAV_ITEMS.filter((n) => {
-      const label = n.label.toLowerCase();
-      const path = n.path.toLowerCase();
-      if (label.includes(q) || path.includes(q)) return true;
-      if (n.keywords?.some((k) => k.includes(q) || q.includes(k))) return true;
-      for (const syn of synonyms) {
-        if (label.includes(syn) || n.keywords?.some((k) => k.includes(syn) || syn.includes(k))) {
-          return true;
-        }
-      }
-      return false;
-    });
-  }, [urlQuery]);
-
-  // Query Algolia indexes
-  const searchAlgolia = useCallback(async (q: string) => {
-    const trimmed = q.trim();
-    if (!trimmed) {
-      setAppResults([]);
-      setDocResults([]);
-      setPublicWorkflowResults([]);
-      setAlgoliaLoading(false);
-      return;
-    }
-
-    setAlgoliaLoading(true);
-    try {
-      const [appsSettled, docsSettled, workflowsSettled] = await Promise.allSettled([
-        algoliaClient.searchSingleIndex({
-          indexName: 'appsearch',
-          searchParams: { query: trimmed, hitsPerPage: 20 },
-        }),
-        algoliaClient.searchSingleIndex({
-          indexName: 'documentation',
-          searchParams: {
-            query: trimmed,
-            hitsPerPage: 20,
-            attributesToRetrieve: ['title', 'filename', 'data', 'urlpath'],
-            attributesToHighlight: ['data'],
-            highlightPreTag: '',
-            highlightPostTag: '',
-          },
-        }),
-        algoliaClient.searchSingleIndex({
-          indexName: 'workflows',
-          searchParams: { query: trimmed, hitsPerPage: 20 },
-        }),
-      ]);
-
-      if (appsSettled.status === 'fulfilled') {
-        setAppResults((appsSettled.value.hits as AlgoliaSearchApp[]) || []);
-      } else {
-        setAppResults([]);
-      }
-
-      if (docsSettled.status === 'fulfilled') {
-        const seenDocs = new Set<string>();
-        const docs = ((docsSettled.value.hits as unknown as AlgoliaDocHit[]) || [])
-          .map(algoliaDocToItem)
-          .filter((doc): doc is DocItem => {
-            if (!doc) return false;
-            const key = doc.name.toLowerCase();
-            if (seenDocs.has(key)) return false;
-            seenDocs.add(key);
-            return true;
-          });
-        setDocResults(docs);
-      } else {
-        setDocResults([]);
-      }
-
-      if (workflowsSettled.status === 'fulfilled') {
-        const hits = (workflowsSettled.value.hits as any[]) || [];
-        const publicList = hits.map((hit) => {
-          const rawName = hit.name || hit.title || hit.filename || 'Community Workflow';
-          const name = rawName.replace(/_/g, ' ');
-          return {
-            id: hit.objectID,
-            name: name.charAt(0).toUpperCase() + name.slice(1),
-            description: hit.description || '',
-          };
-        });
-        setPublicWorkflowResults(publicList);
-      } else {
-        setPublicWorkflowResults([]);
-      }
-    } catch {
-      setAppResults([]);
-      setDocResults([]);
-      setPublicWorkflowResults([]);
-    } finally {
-      setAlgoliaLoading(false);
-    }
-  }, []);
-
-  // Query correlations
-  const searchCorrelations = useCallback(async (q: string) => {
-    const trimmed = q.trim();
-    if (!trimmed || trimmed.length < 2) {
-      setCorrelationResults([]);
-      setCorrelationsLoading(false);
-      return;
-    }
-
-    setCorrelationsLoading(true);
-    try {
-      const response = await fetch(getApiUrl('/api/v2/correlations'), {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAuthHeader(),
-        },
-        body: JSON.stringify({
-          type: 'datastore',
-          key: trimmed,
-          category: 'shuffle-security_incidents',
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const rawCorrelationData = Array.isArray(data)
-          ? data
-          : data.correlations || data.data || [];
-        const correlationData = Array.isArray(rawCorrelationData) ? rawCorrelationData : [];
-        const filtered = correlationData.filter((candidate: any): candidate is CorrelationItem => {
-          if (!candidate || typeof candidate !== 'object') return false;
-          if (typeof candidate.key !== 'string' || !candidate.key.trim()) return false;
-          if (!Array.isArray(candidate.ref) || candidate.ref.length === 0) return false;
-          return (
-            candidate.ref.some(
-              (ref: any) => typeof ref === 'string' && ref.includes('shuffle-security_incidents'),
-            ) && !NOISE_KEYS.has(candidate.key.toLowerCase())
-          );
-        });
-        filtered.sort((a, b) => {
-          const aCount = a.amount || a.ref?.length || 0;
-          const bCount = b.amount || b.ref?.length || 0;
-          if (aCount !== bCount) return bCount - aCount;
-          return a.key.localeCompare(b.key);
-        });
-        setCorrelationResults(filtered);
-      } else {
-        setCorrelationResults([]);
-      }
-    } catch {
-      setCorrelationResults([]);
-    } finally {
-      setCorrelationsLoading(false);
-    }
-  }, []);
-
-  // Trigger search on urlQuery change
-  useEffect(() => {
-    searchAlgolia(urlQuery);
-    searchCorrelations(urlQuery);
-  }, [urlQuery, searchAlgolia, searchCorrelations]);
+  const search = useUnifiedSearch(urlQuery);
+  const { appResults, docResults, publicWorkflowResults, correlationResults, algoliaLoading, correlationsLoading, allWorkflows } = search;
+  const matchedNavItems = search.filteredNavItems;
+  const matchedOrgWorkflows = search.matchedOrgWorkflows.map(result => result.workflow);
+  const matchedUsecases = search.matchedUsecases.map(result => result.usecase);
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();

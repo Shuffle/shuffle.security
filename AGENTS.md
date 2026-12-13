@@ -77,3 +77,5 @@ See `docs/AGENTS.md` for documentation rules.
 - Documentation chart outcome clicks open the lazy shared UsecaseDrawer with page-owned selection and host auth/theme props, not route navigation, so readers stay on their documentation page.
 - Overview chart app bubbles omit usecase toggle and removal callbacks; configuration remains on the existing non-overview surfaces, while app details and outcome drawers remain accessible.
 - The legacy getting-started docs URL permanently redirects to its dashed form with query and fragment intact; leaf canonical changes preserve existing indexing policies.
+
+- All search surfaces use Shuffle-Core useUnifiedSearch; see src/Shuffle-Core/AGENTS.md.

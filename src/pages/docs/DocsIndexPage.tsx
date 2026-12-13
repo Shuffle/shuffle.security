@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getRouteApi } from '@tanstack/react-router';
-import { Box, Button, Container, Drawer, IconButton, TextField, Typography } from '@mui/material';
+import { Box, Button, Container, Drawer, IconButton, TextField, Typography, useMediaQuery } from '@mui/material';
 import { X as XIcon } from 'lucide-react';
 import { Link } from '@/lib/router-compat';
 import { LandingNavbar } from '@/components/landing/LandingNavbar';
 import { DocsSidebar, toVisibleDocs } from '@/components/docs/DocsSidebar';
 import { fetchDocsList, getInitialDocsList, getFallbackDocs, type RemoteDocEntry } from '@/components/docs/remoteDocs';
-import { liteClient } from 'algoliasearch/lite';
-import { algoliaDocToItem, DocsLanding, type AlgoliaDocHit, type DocItem } from '@/Shuffle-Core';
+import { DocsLanding } from '@/Shuffle-Core';
+import { useUnifiedSearch } from '@/Shuffle-Core/hooks/useUnifiedSearch';
+import { searchResultPresentation } from '@/Shuffle-Core/lib/searchResultPresentation';
+import { navigateToShuffleCore } from '@/Shuffle-Core/lib/authHandoff';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import UsecaseAlluvialDiagram, { type UsecaseAlluvialDiagramProps } from '@/Shuffle-Core/views/UsecaseAlluvialDiagram';
 import { UsecaseDrawer } from '@/components/lazy/drawers';
 import { API_CONFIG } from '@/Shuffle-Core/api';
 
-const searchClient = liteClient('JNSS5CFDZZ', '33e4e3564f4f060e96e0531957bed552');
 const docsRoute = getRouteApi('/docs/');
 
 // Documentation chart: which response each kind of source tool is routed to, and the usecase behind each response.
@@ -35,6 +36,7 @@ const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecorati
 
 export default function DocsIndexPage() {
   const { q } = docsRoute.useSearch();
+  const isDesktop = useMediaQuery('(min-width:900px)');
   const navigate = docsRoute.useNavigate();
   const themeContext = useTheme();
   const { isAuthenticated, userInfo, isLoading } = useAuth();
@@ -69,40 +71,11 @@ export default function DocsIndexPage() {
   const submitSearch = (term: string) => {
     void navigate({ search: (previous) => ({ ...previous, q: term.trim() }) });
   };
-  const [results, setResults] = useState<DocItem[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState(false);
+  const search = useUnifiedSearch(query);
+  const searching = search.algoliaLoading || search.correlationsLoading;
+  const searchError = search.searchError;
+  const results = search.results.map(searchResultPresentation).filter(item => item !== null);
   const [mobileOpen, setMobileOpen] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    const term = query.trim();
-    setResults([]);
-    setSearchError(false);
-    setSearching(Boolean(term));
-    if (!term) return;
-    const timeout = setTimeout(async () => {
-      try {
-        const response = await searchClient.searchForHits<AlgoliaDocHit>({
-          requests: [{ indexName: 'documentation', query: term, hitsPerPage: 30,
-            attributesToRetrieve: ['title', 'filename', 'data', 'urlpath'],
-            attributesToHighlight: ['data'], highlightPreTag: '', highlightPostTag: '',
-          }],
-        });
-        const seen = new Set<string>();
-        const items = (response.results[0]?.hits ?? []).map(algoliaDocToItem).filter((item): item is DocItem => {
-          if (!item || !item.path || !/^\/(docs|articles)\//.test(item.path) || seen.has(item.path)) return false;
-          seen.add(item.path);
-          return true;
-        });
-        if (!cancelled) setResults(items);
-      } catch {
-        if (!cancelled) setSearchError(true);
-      } finally {
-        if (!cancelled) setSearching(false);
-      }
-    }, 250);
-    return () => { cancelled = true; clearTimeout(timeout); };
-  }, [query]);
   useEffect(() => {
     let cancelled = false;
     setDocs(getInitialDocsList());
@@ -171,7 +144,7 @@ export default function DocsIndexPage() {
           </IconButton>
         </Box>
         <Box sx={{ flex: 1, overflowY: 'auto' }}>
-          <DocsSidebar onNavigate={() => setMobileOpen(false)} activeSlug="overview" />
+          {!isDesktop && <DocsSidebar onNavigate={() => setMobileOpen(false)} activeSlug="overview" />}
         </Box>
         <Box
           sx={{
@@ -213,7 +186,7 @@ export default function DocsIndexPage() {
         </Box>
       </Drawer>
       <Box component="aside" aria-label="Documentation navigation" sx={{ display: { xs: 'none', md: 'block' }, position: 'fixed', top: 64, left: 0, height: 'calc(100vh - 64px)', width: { md: 260, xl: 280 }, bgcolor: 'background.default' }}>
-        <DocsSidebar activeSlug="overview" />
+        {isDesktop && <DocsSidebar activeSlug="overview" />}
       </Box>
       <Box component="main" sx={{ ml: { xs: 0, md: '260px', xl: '280px' }, mr: { xs: 0, md: 'var(--ask-ai-panel-width, 0px)' }, minWidth: 0, transition: 'margin 0.3s cubic-bezier(0.4, 0, 0.2, 1)', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}>
         <Container maxWidth={false} sx={{
@@ -249,16 +222,21 @@ export default function DocsIndexPage() {
             searchResults={query.trim() ? (
               <Box aria-live="polite" aria-busy={searching}>
                 <Typography sx={{ fontSize: 14, color: 'text.secondary', mb: 3 }}>
-                  {searching ? 'Searching documentation and articles…' : searchError ? 'Search could not be loaded. Please try again.' : `${results.length} results`}
+                  {searching ? 'Searching across Shuffle…' : searchError ? 'Some search sources could not be loaded. Available results are shown below.' : `${results.length} results`}
                 </Typography>
                 {results.map((item) => (
-                  <Box key={item.path} sx={{ mb: 3 }}>
-                    <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{item.path?.startsWith('/articles/') ? 'Article' : 'Documentation'}</Typography>
-                    <Typography component={Link} to={item.path ?? `/docs/${item.slug}`} sx={{ ...linkStyle, fontWeight: 600 }}>{item.label}</Typography>
-                    {item.snippet && <Typography sx={{ fontSize: 14, lineHeight: 1.7, color: 'text.secondary', overflowWrap: 'anywhere' }}>{item.snippet}</Typography>}
+                  <Box key={`${item.kind}:${item.href}`} sx={{ mb: 3 }}>
+                    <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{item.kind}</Typography>
+                    <Typography component={Link} to={item.href} onClick={(event) => {
+                      if (/^https?:/.test(item.href) && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
+                        event.preventDefault();
+                        navigateToShuffleCore(item.href, { newTab: true });
+                      }
+                    }} sx={{ ...linkStyle, fontWeight: 600 }}>{item.label}</Typography>
+                    {item.description && <Typography sx={{ fontSize: 14, lineHeight: 1.7, color: 'text.secondary', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
                   </Box>
                 ))}
-                {!searching && !searchError && results.length === 0 && <Typography sx={{ color: 'text.secondary', mb: 2 }}>No documentation or articles match your search.</Typography>}
+                {!searching && !searchError && results.length === 0 && <Typography sx={{ color: 'text.secondary', mb: 2 }}>No results match your search.</Typography>}
                 <Button variant="outlined" onClick={() => { setQuery(''); submitSearch(''); }} sx={{ height: 36, whiteSpace: 'nowrap' }}>Clear search</Button>
               </Box>
             ) : undefined}

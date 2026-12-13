@@ -5,6 +5,14 @@
  * documentation is injected on /docs/*.
  */
 
+import {
+  DEFAULT_USECASES,
+  TOOL_CATEGORIES,
+  filterVisibleUsecases,
+  slugify,
+  type Usecase,
+} from '@/Shuffle-Core/config/usecases';
+
 export interface ActiveUsecasePromptContext {
   id: string;
   label: string;
@@ -671,5 +679,61 @@ export const composeUsecasePromptInput = (rawInput: string, flowId?: string): st
   lines.push('');
   lines.push(`Required Shuffle APIs:\n${USECASE_REQUIRED_APIS.map((a) => `  - ${a}`).join('\n')}`);
   lines.push(USECASE_PROMPT_END);
+  return `${trimmed}\n\n${lines.join('\n')}`;
+};
+
+// ── Usecases on every other page ─────────────────────────────────────────────
+
+/** Which usecases matter most on a page, decided from the real catalog fields. */
+const PAGE_USECASE_RELEVANCE: Array<{ test: RegExp; matches: (u: Usecase) => boolean }> = [
+  { test: /^\/(incidents|incidents-simple|cases|tickets|alerts|dashboard)(\/|$)/, matches: (u) => u.source === 'case_management' || u.target === 'case_management' },
+  { test: /^\/(vulnerabilities|assets|software|packages)(\/|$)/, matches: (u) => u.source === 'asset_management' || u.target === 'asset_management' },
+  { test: /^\/monitors(\/|$)/, matches: (u) => u.source === 'edr' || u.target === 'edr' || /monitor/.test(u.id) },
+  { test: /^\/(detection|threat-intel)(\/|$)/, matches: (u) => [u.source, u.target].some((c) => c === 'siem' || c === 'threat_intel') },
+  { test: /^\/users(\/|$)/, matches: (u) => u.automationArea === 'assign_escalate' || u.automationArea === 'schedules_notifications' || u.target === 'communication' },
+  { test: /^\/agents?(\/|$)/, matches: (u) => /agent/.test(u.id) || u.phase === 'response' },
+];
+
+const categoryLabel = (id: string): string => TOOL_CATEGORIES.find((c) => c.id === id)?.label ?? id;
+
+/** The usecases the assistant may recommend: the same set /usecases lists publicly. */
+export const getRecommendableUsecases = (): Usecase[] =>
+  filterVisibleUsecases(DEFAULT_USECASES, { isAuthenticated: false });
+
+/** Splits the catalog into the usecases that fit the page and the rest. */
+export const usecasesForPage = (pathname: string): { relevant: Usecase[]; others: Usecase[] } => {
+  const all = getRecommendableUsecases();
+  const rule = PAGE_USECASE_RELEVANCE.find((r) => r.test.test(pathname || '/'));
+  if (!rule) return { relevant: all, others: [] };
+  const relevant = all.filter(rule.matches);
+  if (relevant.length === 0) return { relevant: all, others: [] };
+  return { relevant, others: all.filter((u) => !relevant.includes(u)) };
+};
+
+/**
+ * Appends the usecase catalog to a prompt on any page, most relevant to the
+ * page first, so the assistant can always point to what can be enabled. Skipped
+ * when the prompt already carries usecase context (the Usecases pages add a
+ * fuller, tenant-aware block themselves).
+ */
+export const composePageUsecasesPromptInput = (input: string, pathname: string): string => {
+  const trimmed = (input || '').trim();
+  if (!trimmed || trimmed.includes(USECASE_PROMPT_START)) return input;
+  const { relevant, others } = usecasesForPage(pathname);
+  if (relevant.length === 0) return input;
+  const full = (u: Usecase) =>
+    `  - ${u.label} (/usecases/${slugify(u.label)}, flow: ${categoryLabel(u.source)} -> ${categoryLabel(u.target)}): ${u.description}`;
+  const lines = [
+    USECASE_PROMPT_START,
+    `Page: ${pathname || '/'}`,
+    'Usecases are the first thing to recommend when the user asks what to set up or automate. Each one is enabled with one click from its page once the source and destination tools are connected; no workflow has to be built by hand.',
+    'This list does not say which usecases this tenant has already enabled; check GET /api/v1/workflows and GET /api/v1/apps/authentication before claiming a status.',
+    others.length > 0 ? 'Usecases most relevant to this page:' : 'Available usecases:',
+    ...relevant.map(full),
+    ...(others.length > 0
+      ? ['Other available usecases:', ...others.map((u) => `  - ${u.label} (/usecases/${slugify(u.label)})`)]
+      : []),
+    USECASE_PROMPT_END,
+  ];
   return `${trimmed}\n\n${lines.join('\n')}`;
 };

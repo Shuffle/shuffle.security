@@ -12,7 +12,11 @@ import { getCachedConnectedTools, mergeConnectedTools, MAX_AUTO_ASSIGNED_TOOLS }
 import { composeDocPromptInput, getActiveDocSelectedText, isDocsRoute } from '@/lib/docsPromptContext';
 import { composeIncidentPromptInput } from '@/lib/incidentPromptContext';
 import { getDocGroup } from '@/lib/docGroups';
-import { composeUsecasePromptInput, getUsecaseDisplayName } from '@/lib/usecasePromptContext';
+import {
+  composePageUsecasesPromptInput,
+  composeUsecasePromptInput,
+  getUsecaseDisplayName,
+} from '@/lib/usecasePromptContext';
 import {
   composeAppPromptInput,
   getAppDisplayName,
@@ -1436,7 +1440,7 @@ export const resolveAgentContext = (
     ? matchedRule.isBeta(matchedParams, normPath)
     : Boolean(matchedRule.isBeta);
 
-  const composeInput = matchedRule.composeInput
+  const composePageInput = matchedRule.composeInput
     ? (rawInput: string) => {
         const nextInput = getActiveDocSelectedText()
           ? composeDocPromptInput(rawInput, normPath, getDocPageDisplayName(normPath, getActivePageEntityName()))
@@ -1449,6 +1453,10 @@ export const resolveAgentContext = (
           getActiveDocSelectedText()
             ? composeDocPromptInput(rawInput, normPath, getDocPageDisplayName(normPath, getActivePageEntityName()))
             : rawInput;
+
+  // Every page also carries the usecase catalog, most relevant to the page
+  // first; pages that already add their own usecase context are left alone.
+  const composeInput = (rawInput: string) => composePageUsecasesPromptInput(composePageInput(rawInput), normPath);
 
   return {
     ruleId: matchedRule.id,

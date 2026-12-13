@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { isNoAuthApp, getBuiltInAppImage } from '@/Shuffle-Core/noAuthApps';
+import { publicAppImage } from '@/Shuffle-Core/publicAppImages';
 import { McpSetupButtons } from '@/Shuffle-Core/components/oauth/McpSetupButtons';
 import type { ShuffleHostProps } from '@/Shuffle-Core/host-props';
 
@@ -87,7 +88,7 @@ export default function AppTitleHeader({
   colorMode,
 }: AppTitleHeaderProps) {
   const isBuiltIn = isNoAuthApp(name);
-  const resolvedImage = image || (isBuiltIn ? (getBuiltInAppImage(name) || undefined) : undefined);
+  const resolvedImage = image || (isBuiltIn ? (getBuiltInAppImage(name) || undefined) : undefined) || publicAppImage(name) || undefined;
   const showMcpButtons = !isBuiltIn && !hideMcpButtons;
 
   return (

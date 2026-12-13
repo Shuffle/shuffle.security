@@ -17,3 +17,6 @@ Rules for files under `src/Shuffle-Core/` (published as `@shuffleio/shuffle-core
 - Usecase results open the usecase sidebar: hosts pass `onOpenUsecase` to SearchDialog and render UsecaseDrawer; only a host without it falls back to the usecase page.
 - Result ordering lives in useUnifiedSearch (pages, then usecases filtered by the /usecases visibility rule, then apps, then other content); popup and documentation type indicators call searchResultIcon, so presentation stays consistent without copied selectors.
 - Discovery, command palette, and search results use useUnifiedSearch; source requests and matching live only in its shared helpers, so Algolia, tenant results, debounce, and cache behavior cannot drift. Resolve session headers after hydration; full discovery results are limited only when the popup presents its preview.
+
+## App images
+- An app without its own image resolves through `publicAppImage(name)` (publicAppImages.ts), the same lookup AppFallbackIcon, the app sidebar and chart bubbles use; add a missing logo to that map instead of handling it in one view.

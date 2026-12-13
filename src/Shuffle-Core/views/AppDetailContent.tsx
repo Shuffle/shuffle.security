@@ -40,6 +40,7 @@ import {
   getBuiltInAppMetadata,
   getBuiltInAppImage,
 } from '@/Shuffle-Core/noAuthApps';
+import { publicAppImage } from '@/Shuffle-Core/publicAppImages';
 import type { AlgoliaSearchApp } from '@/Shuffle-Core/shuffle-mcp.helpers';
 import { useAppAuth } from '@/Shuffle-Core/useAppAuth';
 import { API_CONFIG, getApiUrl, getAuthHeader } from '@/Shuffle-Core/api';
@@ -853,9 +854,10 @@ export default function AppDetailContent({
       if (img) return img;
     }
     if (isBuiltIn) {
-      return getBuiltInAppImage(appInfo?.name || appName) || '';
+      const builtIn = getBuiltInAppImage(appInfo?.name || appName);
+      if (builtIn) return builtIn;
     }
-    return '';
+    return publicAppImage(appInfo?.name || appName || '');
   }, [appImage, appInfo, matchingEntries, isBuiltIn, appName]);
 
   const displayName = useMemo(() => {

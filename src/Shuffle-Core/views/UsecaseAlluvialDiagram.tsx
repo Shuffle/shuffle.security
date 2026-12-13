@@ -2438,7 +2438,9 @@ export default function UsecaseAlluvialDiagram({
             const pathD = makePath(leftX + nodeSize / 2 + 4, fromY, centerX - 28, centerY);
             return (
               <g key={`pl-${app.id}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
-                <circle r="3" fill="hsl(var(--primary))" opacity="0.6" filter="url(#glow)">
+                <circle r="3" fill="hsl(var(--primary))" opacity="0" filter="url(#glow)">
+                  {/* Stays invisible until the motion clock runs; otherwise every dot sits stacked in the top-left corner first. */}
+                  <set attributeName="opacity" to="0.6" begin="0s" fill="freeze" />
                   <animateMotion dur={`${2.5 + i * 0.4}s`} repeatCount="indefinite" path={pathD} />
                 </circle>
               </g>
@@ -2450,7 +2452,9 @@ export default function UsecaseAlluvialDiagram({
             const pathD = makePath(fromX, centerY, rightX - nodeSize / 2 - 4, toY);
             return (
               <g key={`pr-${app.id}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
-                <circle r="3" fill="hsl(var(--primary))" opacity="0.6" filter="url(#glow)">
+                <circle r="3" fill="hsl(var(--primary))" opacity="0" filter="url(#glow)">
+                  {/* Stays invisible until the motion clock runs; otherwise every dot sits stacked in the top-left corner first. */}
+                  <set attributeName="opacity" to="0.6" begin="0s" fill="freeze" />
                   <animateMotion dur={`${2.5 + i * 0.4}s`} repeatCount="indefinite" path={pathD} />
                 </circle>
               </g>

@@ -8,7 +8,7 @@ import { canonicalDocSlug } from '@/lib/docsCanonical';
 const BASE_URL = "https://shuffle.security";
 
 /** Public, indexable static pages. Pages marked noindex are deliberately left out. */
-const STATIC_PATHS = ["/", "/apps", "/usecases", "/mobile", "/docs", "/login", "/register"];
+const STATIC_PATHS = ["/", "/apps", "/usecases", "/mobile", "/docs", "/search", "/login", "/register"];
 
 const HOME_PRIORITY = "1.0";
 const USECASE_PRIORITY = "0.9";

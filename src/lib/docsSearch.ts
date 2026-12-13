@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 export const docsSearchSchema = z.object({
-  q: z.string().default('').catch(''),
+  // Optional, never defaulted: a default would add a blank `q=` to every link to the documentation.
+  q: z.string().optional().catch(undefined),
 });
 
 export function docsSearchHref(query: string): string {

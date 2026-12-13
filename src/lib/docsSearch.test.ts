@@ -9,8 +9,8 @@ describe('Documentation discovery search', () => {
 
   it('reads a shared query and defaults missing or invalid queries to empty', () => {
     expect(docsSearchSchema.parse({ q: 'phishing' })).toEqual({ q: 'phishing' });
-    expect(docsSearchSchema.parse({})).toEqual({ q: '' });
-    expect(docsSearchSchema.parse({ q: 12 })).toEqual({ q: '' });
+    expect(docsSearchSchema.parse({})).toEqual({});
+    expect(docsSearchSchema.parse({ q: 12 })).toEqual({});
   });
 
   it('returns to documentation discovery when search is cleared', () => {

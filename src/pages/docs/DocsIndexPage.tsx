@@ -40,7 +40,7 @@ const DOCS_CHART_MIN_SPACE = Math.ceil((DOCS_CHART_WIDTH + 32) * DOCS_CHART_SCAL
 const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecoration: 'none', fontSize: 15, overflowWrap: 'anywhere', '&:hover': { color: 'primary.main', textDecoration: 'underline' } };
 
 export default function DocsIndexPage() {
-  const { q } = docsRoute.useSearch();
+  const { q = '' } = docsRoute.useSearch();
   const isDesktop = useMediaQuery('(min-width:900px)');
   const navigate = docsRoute.useNavigate();
   const themeContext = useTheme();
@@ -74,10 +74,20 @@ export default function DocsIndexPage() {
   }, [chartSlot]);
   const [docs, setDocs] = useState<RemoteDocEntry[]>(() => getFallbackDocs());
   const [query, setQuery] = useState(q);
-  useEffect(() => { setQuery(q); }, [q]);
-  const submitSearch = (term: string) => {
-    void navigate({ search: (previous) => ({ ...previous, q: term.trim() }) });
+  // Follow the address (Back, shared links) without undoing what is being typed.
+  useEffect(() => { setQuery((current) => (current.trim() === q ? current : q)); }, [q]);
+  // The address carries the search only while there is one, so it can be shared; a blank search leaves no `q`.
+  const submitSearch = (term: string, replace = false) => {
+    const value = term.trim();
+    void navigate({ search: (previous) => ({ ...previous, q: value || undefined }), replace });
   };
+  // Typing updates the address shortly afterwards, so the search can be sent to someone else.
+  useEffect(() => {
+    if (query.trim() === q) return;
+    const timer = window.setTimeout(() => submitSearch(query, true), 400);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, q]);
   const { openApp } = useAppDetail();
   const search = useUnifiedSearch(query, { isAuthenticated });
   const searching = search.algoliaLoading || search.correlationsLoading;

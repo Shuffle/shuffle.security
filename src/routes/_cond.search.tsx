@@ -1,14 +1,14 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { routeMeta } from "@/lib/routeMeta";
-import SearchPage from "@/pages/SearchPage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { docsSearchHref } from "@/lib/docsSearch";
 
+/**
+ * Search lives on the documentation page. The older /search address stays
+ * reachable and permanently points there, keeping the search term.
+ */
 export const Route = createFileRoute("/_cond/search")({
-  head: () =>
-    routeMeta({
-      title: "Search",
-      description: "Unified search across integrations, workflows, incidents, documentation, and system navigation.",
-      url: "/search",
-      noindex: true,
-    }),
-  component: SearchPage,
+  validateSearch: (search: Record<string, unknown>): { q?: string } =>
+    typeof search["q"] === "string" && search["q"] ? { q: search["q"] } : {},
+  beforeLoad: ({ search }) => {
+    throw redirect({ href: docsSearchHref(search.q ?? ""), statusCode: 301 });
+  },
 });

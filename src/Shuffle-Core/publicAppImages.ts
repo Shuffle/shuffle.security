@@ -33,6 +33,7 @@ export const PUBLIC_APP_IMAGE_FALLBACK: Record<string, string> = {
   thehive: 'https://storage.googleapis.com/shuffle_public/app_images/TheHive_7b0b20f198b28bcd6e7e3d2e7c1d84af.png',
   pagerduty: 'https://storage.googleapis.com/shuffle_public/app_images/Pagerduty_7a37a91176bc5ee845a7ee46d03dcbbe.png',
   qualys: QUALYS_LOGO,
+  qualys_api: QUALYS_LOGO,
   tenable: 'https://storage.googleapis.com/shuffle_public/app_images/Tenable_io_771804f54e195725da95ce70e0f2f01f.png',
   snyk: 'https://storage.googleapis.com/shuffle_public/app_images/Snyk_29227f6a73c09b69b3f36a8d052a5127.png',
 };

@@ -255,7 +255,7 @@ export default function DocsIndexPage() {
                         navigateToShuffleCore(item.href, { newTab: true });
                       }
                     }} sx={{ ...linkStyle, fontWeight: 600 }}>{item.label}</Typography>
-                    {item.description && <Typography sx={{ fontSize: 14, lineHeight: 1.7, color: 'text.secondary', overflowWrap: 'anywhere', ...(item.app ? { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {}) }}>{item.description}</Typography>}
+                    {item.description && <Typography sx={{ fontSize: 14, lineHeight: 1.7, color: 'text.secondary', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
                   </Box>
                 ))}
                 {!searching && !searchError && results.length === 0 && <Typography sx={{ color: 'text.secondary', mb: 2 }}>No results match your search.</Typography>}

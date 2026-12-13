@@ -24,6 +24,12 @@ describe("Shared result presentation", () => {
     ).toBe("/apps/canonical-id");
     expect(
       searchResultPresentation({
+        type: "app",
+        app: { objectID: "id", name: "Microsoft_Teams_API", description: "Long documentation" },
+      }),
+    ).toMatchObject({ label: "Microsoft Teams API", description: "" });
+    expect(
+      searchResultPresentation({
         type: "correlation",
         correlation: {
           key: "observable",

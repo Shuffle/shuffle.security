@@ -17,10 +17,11 @@ export function searchResultPresentation(result: SearchResult) {
       };
     case "app":
       return {
-        label: result.app.name,
+        label: (result.app.name ?? "").replace(/_/g, " "),
         kind: "Integration",
         href: `/apps/${encodeURIComponent(result.app.objectID)}`,
-        description: result.app.description ?? "",
+        // App documentation is long and clutters result lists; it is read in the app sidebar instead.
+        description: "",
       };
     case "usecase":
       return {
@@ -32,7 +33,7 @@ export function searchResultPresentation(result: SearchResult) {
     case "org_workflow":
     case "public_workflow":
       return {
-        label: result.workflow.name,
+        label: (result.workflow.name ?? "").replace(/_/g, " "),
         kind:
           result.type === "org_workflow"
             ? "Organization workflow"
@@ -42,7 +43,7 @@ export function searchResultPresentation(result: SearchResult) {
       };
     case "doc":
       return {
-        label: result.doc.label,
+        label: (result.doc.label ?? "").replace(/_/g, " "),
         kind: result.doc.path?.startsWith("/articles/")
           ? "Article"
           : result.doc.path?.startsWith("/legal/")

@@ -1,0 +1,85 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import UsecaseAlluvialDiagram from './UsecaseAlluvialDiagram';
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const requests = vi.hoisted(() => ({
+  cache: null as null | { allApps: { id: string; name: string; icon: string; hasValidAuth: boolean; isActiveOnly: boolean }[]; ts: number },
+  auth: undefined as undefined | ((response: Response) => void),
+  apps: undefined as undefined | ((response: Response) => void),
+  workflows: undefined as undefined | ((data: unknown[]) => void),
+}));
+vi.mock('./appsFetchCache', () => ({
+  getAlluvialCache: () => requests.cache,
+  setAlluvialCache: vi.fn(),
+  fetchAppsCached: (url: string) => new Promise<Response>(resolve => {
+    if (url.endsWith('/authentication')) requests.auth = resolve;
+    else requests.apps = resolve;
+  }),
+  fetchWorkflowsCached: () => new Promise<unknown[]>(resolve => { requests.workflows = resolve; }),
+}));
+vi.mock('@shuffleio/shuffle-mcps', () => ({
+  useAppDetailOptional: () => null,
+  getApiUrl: (path: string) => path,
+  getAuthHeader: () => ({}),
+}));
+vi.mock('@/hooks/useWorkflowHealth', () => ({
+  useWorkflowHealth: () => ({ workflows: [], getWorkflowHealth: () => null }),
+}));
+vi.mock('./Usecases', () => ({ TOOL_CATEGORIES: [] }));
+vi.mock('@/lib/router-compat', () => ({
+  Link: 'a', useSearchParams: () => [new URLSearchParams(), vi.fn()],
+}));
+
+let root: Root;
+let container: HTMLDivElement;
+async function openChart() {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root.render(<UsecaseAlluvialDiagram
+    isLoggedIn hideAddControls
+    sourceCategory="email" targetCategory="case_management"
+    overview={{ sources: ['email'], outcomes: [{ label: 'Handle Phishing', kinds: ['email'] }] }}
+  />));
+  return container.querySelector('[aria-label="Usecase alluvial diagram"]')!;
+}
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  container?.remove();
+  requests.cache = null;
+});
+
+describe('Progressive Alluvial loading', () => {
+  it('renders the real chart immediately while every data read is pending', async () => {
+    const chart = await openChart();
+    expect(chart.getAttribute('aria-busy')).toBe('true');
+    expect(chart.querySelector('svg')).not.toBeNull();
+    expect(chart.textContent).toContain('Handle Phishing');
+  });
+
+  it('renders a tool before authentication and workflows finish without replacing the chart', async () => {
+    const chart = await openChart();
+    const svg = chart.querySelector('svg');
+    await act(async () => requests.apps?.(new Response(JSON.stringify([
+      { id: 'gmail', name: 'Gmail', activated: true, large_image: '/gmail.png' },
+    ]))));
+    expect(chart.querySelector('img[alt="Gmail"]')).not.toBeNull();
+    expect(chart.getAttribute('aria-busy')).toBe('true');
+    expect(container.querySelector('[aria-label="Usecase alluvial diagram"]')).toBe(chart);
+    expect(chart.querySelector('svg')).toBe(svg);
+  });
+
+  it('retains cached authenticated tools while only the active-app refresh has completed', async () => {
+    requests.cache = { ts: 0, allApps: [{ id: 'gmail', name: 'Gmail', icon: '/gmail.png', hasValidAuth: true, isActiveOnly: false }] };
+    const chart = await openChart();
+    const image = chart.querySelector('img[alt="Gmail"]');
+    expect(image).not.toBeNull();
+    await act(async () => requests.apps?.(new Response('[]')));
+    expect(chart.querySelector('img[alt="Gmail"]')).toBe(image);
+  });
+
+
+});

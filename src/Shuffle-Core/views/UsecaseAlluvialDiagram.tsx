@@ -387,6 +387,7 @@ function AppBubble({
   isNotification?: boolean;
 }) {
   const [failedIcon, setFailedIcon] = useState<string | null>(null);
+  const [loadedIcon, setLoadedIcon] = useState<string | null>(null);
   const [hovered, setHovered] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -487,6 +488,9 @@ function AppBubble({
           src={app.icon}
           alt={displayName}
           onError={() => setFailedIcon(app.icon)}
+          onLoad={() => setLoadedIcon(app.icon)}
+          width={size}
+          height={size}
           sx={{
             width: size,
             height: size,
@@ -494,7 +498,9 @@ function AppBubble({
             objectFit: 'contain',
             backgroundColor: 'hsl(var(--muted))',
             p: 0.5,
-            opacity: disabled ? 0.3 : (highlighted || isSample ? 1 : 0.7),
+            opacity: loadedIcon === app.icon ? (disabled ? 0.3 : (highlighted || isSample ? 1 : 0.7)) : 0,
+            transition: 'opacity 240ms ease',
+            '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
             filter: disabled ? 'grayscale(100%)' : 'none',
           }}
         />
@@ -1197,6 +1203,7 @@ export default function UsecaseAlluvialDiagram({
   const [notificationAppNames, setNotificationAppNames] = useState<Set<string> | null>(null);
   const [notificationWfEnabled, setNotificationWfEnabled] = useState<boolean>(true);
   const [loading, setLoading] = useState(() => !cached);
+  const [configurationReady, setConfigurationReady] = useState(() => Boolean(cached));
   const [webhookInfo, setWebhookInfo] = useState<{ url: string | null; exists: boolean; enabled: boolean; workflowId: string | null }>(
     () => cached?.webhookInfo || { url: null, exists: false, enabled: false, workflowId: null }
   );
@@ -1311,6 +1318,10 @@ export default function UsecaseAlluvialDiagram({
 
   // Toggle sync: same debounced approach as /incidents page
   const handleToggleSync = useCallback((appName: string, enabled: boolean) => {
+    if (!configurationReady) {
+      toast.info('Tool configuration is still loading. Please try again once it has loaded.');
+      return;
+    }
     const targetSourceWorkflow = isVulnFlow ? 'Ingest Vulnerabilities' : 'Ingest Tickets';
     const targetSourceCategory = isVulnFlow ? 'vulnerabilities' : 'cases';
 
@@ -1381,7 +1392,7 @@ export default function UsecaseAlluvialDiagram({
         toast.error('Failed to update ingestion sources');
       }
     }, 3000);
-  }, [allApps, ingestAppNames, vulnAppNames, isVulnFlow]);
+  }, [allApps, ingestAppNames, vulnAppNames, isVulnFlow, configurationReady]);
 
   /**
    * Re-fetch the Forward Tickets workflow and sync `forwardAppNames` from
@@ -1469,6 +1480,10 @@ export default function UsecaseAlluvialDiagram({
   // Mirrors the /onboarding/automate "Forward" pattern: send the FULL list
   // of currently-forwarded apps every time, then verify by re-fetching.
   const handleToggleForward = useCallback((appName: string, enabled: boolean) => {
+    if (!configurationReady) {
+      toast.info('Tool configuration is still loading. Please try again once it has loaded.');
+      return;
+    }
     const normalized = normalizeAppName(appName);
 
     // Optimistic UI update
@@ -1496,7 +1511,7 @@ export default function UsecaseAlluvialDiagram({
       action: enabled ? 'add' : 'remove',
       appName,
     });
-  }, [forwardAppNames, allApps, pushForwardWorkflow]);
+  }, [forwardAppNames, allApps, pushForwardWorkflow, configurationReady]);
 
   /**
    * Re-fetch the Notification Workflow and extract active app names.
@@ -1563,6 +1578,10 @@ export default function UsecaseAlluvialDiagram({
   }, [refreshNotificationWorkflow]);
 
   const handleToggleNotification = useCallback((appName: string, enabled: boolean) => {
+    if (!configurationReady || notificationAppNames === null) {
+      toast.info('Tool configuration is still loading. Please try again once it has loaded.');
+      return;
+    }
     const normalized = normalizeAppName(appName);
 
     setNotificationAppNames(prev => {
@@ -1585,7 +1604,7 @@ export default function UsecaseAlluvialDiagram({
       action: enabled ? 'add' : 'remove',
       appName,
     });
-  }, [notificationAppNames, allApps, pushNotificationWorkflow]);
+  }, [notificationAppNames, allApps, pushNotificationWorkflow, configurationReady]);
 
   const handleToggleDestinationApp = useCallback((appName: string, enabled: boolean) => {
     if (isNotificationFlow) {
@@ -1606,75 +1625,67 @@ export default function UsecaseAlluvialDiagram({
         // If we don't have any cached data at all, indicate loading
         if (!mem) {
           setLoading(true);
-        } else if (Date.now() - mem.ts < 60_000) {
+        } else if (Date.now() - mem.ts < 60_000 && !isNotificationFlow) {
           // Fresh in-memory cache hit — skip duplicate fetch on drawer open
           setLoading(false);
           return;
         }
 
-        // Parallel fetch: auth apps and active apps using request-coalescing cached fetcher
-        const [authRes, appsRes] = await Promise.all([
-          fetchAppsCached(getApiUrl('/api/v1/apps/authentication'), {
-            credentials: 'include',
-            headers: { ...getAuthHeader() },
-          }),
-          fetchAppsCached(getApiUrl('/api/v1/apps'), {
-            credentials: 'include',
-            headers: { ...getAuthHeader() },
-          }),
-        ]);
-
-        const authNameSet = new Set<string>();
+        // Publish each independent answer as it arrives; workflow and image reads do not block tools.
+        setConfigurationReady(false);
+        let authReady = false;
+        let appsReady = false;
+        let authNodes: AppNode[] = (mem?.allApps ?? allApps).filter(app => !app.isActiveOnly);
+        let activeNodes: AppNode[] = (mem?.allApps ?? allApps).filter(app => app.isActiveOnly);
         let nodes: AppNode[] = [];
-
-        if (authRes.ok) {
-          const result = await authRes.json();
-          const authData: AuthAppEntry[] = result.data || result;
-          if (Array.isArray(authData)) {
-            const deduped = deduplicateAuthApps(authData);
-            await backfillAppImages(deduped);
-            nodes = deduped.map(({ app, hasValidAuth, bestImage }) => {
-              authNameSet.add(app.name.toLowerCase());
-              return {
-                id: app.id,
-                name: app.name,
-                icon: bestImage || app.large_image || '',
-                hasValidAuth,
-                isActiveOnly: false,
-              };
-            });
-          }
-        }
-
-        // Fill with active apps
-        if (appsRes.ok) {
+        const publishApps = () => {
+          const authNames = new Set(authNodes.map(app => app.name.toLowerCase()));
+          nodes = [...authNodes, ...activeNodes.filter(app => !authNames.has(app.name.toLowerCase()))];
+          if (!cancelled) setAllApps(nodes);
+        };
+        const requestOptions = { credentials: 'include' as const, headers: { ...getAuthHeader() } };
+        const authTask = (async () => {
           try {
-            const appsData = await appsRes.json();
-            if (Array.isArray(appsData)) {
-              for (const app of appsData.filter((a: any) => a.activated)) {
-                if (!authNameSet.has((app.name || '').toLowerCase())) {
-                  authNameSet.add((app.name || '').toLowerCase());
-                  nodes.push({
-                    id: app.id || app.name,
-                    name: app.name,
-                    icon: app.large_image || '',
-                    hasValidAuth: false,
-                    isActiveOnly: true,
-                  });
-                }
-              }
-            }
-          } catch (_) {}
-        }
-
-        // Workflows: use initialWorkflows prop if provided, else read from workflows cache or fetch
+            const response = await fetchAppsCached(getApiUrl('/api/v1/apps/authentication'), requestOptions);
+            if (!response.ok) return;
+            const result = await response.json();
+            const authData: AuthAppEntry[] = result.data || result;
+            if (!Array.isArray(authData)) return;
+            const deduped = deduplicateAuthApps(authData);
+            const buildNodes = () => deduped.map(({ app, hasValidAuth, bestImage }) => ({
+              id: app.id, name: app.name, icon: bestImage || app.large_image || '',
+              hasValidAuth, isActiveOnly: false,
+            }));
+            authNodes = buildNodes();
+            authReady = true;
+            publishApps();
+            await backfillAppImages(deduped);
+            authNodes = buildNodes();
+            publishApps();
+          } catch (error) {
+            console.error('[AlluvialDiagram] authentication read error:', error);
+          }
+        })();
+        const appsTask = (async () => {
+          try {
+            const response = await fetchAppsCached(getApiUrl('/api/v1/apps'), requestOptions);
+            if (!response.ok) return;
+            const appsData = await response.json();
+            if (!Array.isArray(appsData)) return;
+            activeNodes = appsData.filter((app: any) => app.activated).map((app: any) => ({
+              id: app.id || app.name, name: app.name, icon: app.large_image || '',
+              hasValidAuth: false, isActiveOnly: true,
+            }));
+            appsReady = true;
+            publishApps();
+          } catch (error) {
+            console.error('[AlluvialDiagram] apps read error:', error);
+          }
+        })();
         let workflowsData = initialWorkflows;
         if (!workflowsData || !workflowsData.length) {
           try {
-            workflowsData = await fetchWorkflowsCached(getApiUrl('/api/v1/workflows'), {
-              credentials: 'include',
-              headers: { ...getAuthHeader() },
-            });
+            workflowsData = await fetchWorkflowsCached(getApiUrl('/api/v1/workflows'), requestOptions);
           } catch (_) {}
         }
 
@@ -1734,14 +1745,17 @@ export default function UsecaseAlluvialDiagram({
         }
 
         if (!cancelled) {
-          setAllApps(nodes);
           setIngestAppNames(nextIngest);
           setVulnAppNames(nextVuln);
           setForwardAppNames(nextForward);
           setNotificationAppNames(nextNotification);
           setNotificationWfEnabled(isNotifWfActive);
           setWebhookInfo(nextWebhook);
-          setAlluvialCache({
+        }
+        await Promise.all([authTask, appsTask]);
+        if (!cancelled) {
+          setConfigurationReady(authReady && appsReady && Array.isArray(workflowsData));
+          if (authReady && appsReady && Array.isArray(workflowsData)) setAlluvialCache({
             allApps: nodes,
             ingestAppNames: nextIngest,
             vulnAppNames: nextVuln,
@@ -1771,7 +1785,7 @@ export default function UsecaseAlluvialDiagram({
         window.removeEventListener('shuffle-apps-invalidated', handleInvalidate);
       }
     };
-  }, [isLoggedIn, initialWorkflows, propNotificationWorkflow, isFlowEnabled]);
+  }, [isLoggedIn, initialWorkflows, propNotificationWorkflow, isFlowEnabled, isNotificationFlow]);
 
   // Permanent webhook node shown at the top of source column when applicable
   const webhookNode: AppNode = useMemo(() => ({
@@ -2194,73 +2208,12 @@ export default function UsecaseAlluvialDiagram({
     return `M ${fromX} ${fromY} C ${cx1} ${fromY}, ${cx2} ${toY}, ${toX} ${toY}`;
   };
 
-  if (loading) {
-    return (
-      <Box sx={{ display: 'flex', gap: 4, py: 4, px: 2, alignItems: 'center' }}>
-        {/* Left column shimmer */}
-        {!shouldOmitSource && (
-          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-            {[1, 2, 3].map((i) => (
-              <Box
-                key={i}
-                sx={{
-                  height: 48,
-                  borderRadius: 2,
-                  background: 'linear-gradient(90deg, hsl(var(--muted)) 25%, hsl(var(--muted-foreground) / 0.08) 50%, hsl(var(--muted)) 75%)',
-                  backgroundSize: '200% 100%',
-                  animation: 'shimmer 1.5s ease-in-out infinite',
-                  '@keyframes shimmer': {
-                    '0%': { backgroundPosition: '200% 0' },
-                    '100%': { backgroundPosition: '-200% 0' },
-                  },
-                }}
-              />
-            ))}
-          </Box>
-        )}
-        {/* Center lines shimmer */}
-        <Box sx={{ width: 60, display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'center' }}>
-          {[1, 2, 3].map((i) => (
-            <Box
-              key={i}
-              sx={{
-                height: 2,
-                width: '100%',
-                borderRadius: 1,
-                background: 'linear-gradient(90deg, hsl(var(--muted)) 25%, hsl(var(--muted-foreground) / 0.08) 50%, hsl(var(--muted)) 75%)',
-                backgroundSize: '200% 100%',
-                animation: 'shimmer 1.5s ease-in-out infinite',
-                animationDelay: `${i * 0.2}s`,
-              }}
-            />
-          ))}
-        </Box>
-        {/* Right column shimmer */}
-        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-          {[1, 2, 3].map((i) => (
-            <Box
-              key={i}
-              sx={{
-                height: 48,
-                borderRadius: 2,
-                background: 'linear-gradient(90deg, hsl(var(--muted)) 25%, hsl(var(--muted-foreground) / 0.08) 50%, hsl(var(--muted)) 75%)',
-                backgroundSize: '200% 100%',
-                animation: 'shimmer 1.5s ease-in-out infinite',
-                animationDelay: `${i * 0.15}s`,
-              }}
-            />
-          ))}
-        </Box>
-      </Box>
-    );
-  }
-
   const hasApps = sourceApps.length > 0 || targetApps.length > 0;
 
   const isSiemSource = sourceCategory === 'siem' || highlightCategory === 'siem';
 
   return (
-    <Box sx={{ width: '100%', overflow: 'hidden' }}>
+    <Box aria-label="Usecase alluvial diagram" aria-busy={loading} sx={{ width: '100%', overflow: 'hidden' }}>
 
 
       <Box sx={{ position: 'relative', width: '100%', display: 'flex', justifyContent: 'center' }}>
@@ -2295,7 +2248,7 @@ export default function UsecaseAlluvialDiagram({
             const isBlocked = Boolean(app.isBlocked);
             return (
               <path
-                key={`sl-${i}`}
+                key={`sl-${app.id}`}
                 d={makePath(leftX + nodeSize / 2 + 4, fromY, centerX - 28, centerY)}
                 fill="none"
                 stroke={isBlocked ? "hsl(var(--destructive))" : "url(#flow-gradient-left)"}
@@ -2314,7 +2267,7 @@ export default function UsecaseAlluvialDiagram({
             const isBlocked = Boolean(app.isBlocked);
             return (
               <path
-                key={`sr-${i}`}
+                key={`sr-${app.id}`}
                 d={makePath(fromX, centerY, rightX - nodeSize / 2 - 4, toY)}
                 fill="none"
                 stroke={isBlocked ? "hsl(var(--destructive))" : "url(#flow-gradient-right)"}
@@ -2339,7 +2292,7 @@ export default function UsecaseAlluvialDiagram({
 
             return (
               <g
-                key={`err-l-${i}`}
+                key={`err-l-${app.id}`}
                 style={{ cursor: 'pointer' }}
                 onClick={() => {
                   if (app.actionUrl) {
@@ -2383,7 +2336,7 @@ export default function UsecaseAlluvialDiagram({
 
             return (
               <g
-                key={`err-r-${i}`}
+                key={`err-r-${app.id}`}
                 style={{ cursor: 'pointer' }}
                 onClick={() => {
                   if (app.actionUrl) {
@@ -2422,7 +2375,7 @@ export default function UsecaseAlluvialDiagram({
             const fromY = getY(i, visibleSourceApps.length);
             const pathD = makePath(leftX + nodeSize / 2 + 4, fromY, centerX - 28, centerY);
             return (
-              <g key={`pl-${i}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
+              <g key={`pl-${app.id}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
                 <circle r="3" fill="hsl(var(--primary))" opacity="0.6" filter="url(#glow)">
                   <animateMotion dur={`${2.5 + i * 0.4}s`} repeatCount="indefinite" path={pathD} />
                 </circle>
@@ -2434,7 +2387,7 @@ export default function UsecaseAlluvialDiagram({
             const toY = getY(i, visibleTargetApps.length);
             const pathD = makePath(fromX, centerY, rightX - nodeSize / 2 - 4, toY);
             return (
-              <g key={`pr-${i}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
+              <g key={`pr-${app.id}`} style={routeDimmed(app) ? routeDimStyle : undefined}>
                 <circle r="3" fill="hsl(var(--primary))" opacity="0.6" filter="url(#glow)">
                   <animateMotion dur={`${2.5 + i * 0.4}s`} repeatCount="indefinite" path={pathD} />
                 </circle>
@@ -2484,7 +2437,7 @@ export default function UsecaseAlluvialDiagram({
                   disabled={app.isEnabled === false}
                   usecaseLabel={usecaseLabel}
                   onRemoveApp={!canModifyChartApps(overview) || lockSource || !canRemoveChartApp(app) ? undefined : handleRemoveApp}
-                  onToggleSync={canModifyChartApps(overview) && isLoggedIn && (highlightCategory || isVulnFlow) ? handleToggleSync : undefined}
+                  onToggleSync={configurationReady && canModifyChartApps(overview) && isLoggedIn && (highlightCategory || isVulnFlow) ? handleToggleSync : undefined}
                   onVisitApp={handleVisitApp}
                   onPrimaryClick={onBubbleClick ? (name, el, s) => !!onBubbleClick({ appName: name, side: s, anchorEl: el }) : undefined}
                   webhookInfo={app.id === 'webhook-ingestion' ? webhookInfo : undefined}
@@ -2593,7 +2546,7 @@ export default function UsecaseAlluvialDiagram({
                   disabled={app.isEnabled === false}
                   usecaseLabel={usecaseLabel}
                   onRemoveApp={handleRemoveApp}
-                  onToggleSync={isLoggedIn && (isNotificationFlow || isForwardTicketsContext) ? handleToggleDestinationApp : undefined}
+                  onToggleSync={configurationReady && (!isNotificationFlow || notificationAppNames !== null) && isLoggedIn && (isNotificationFlow || isForwardTicketsContext) ? handleToggleDestinationApp : undefined}
                   onVisitApp={handleVisitApp}
                   onPrimaryClick={onBubbleClick ? (name, el, s) => !!onBubbleClick({ appName: name, side: s, anchorEl: el }) : undefined}
                   isNotification={isNotificationFlow}

@@ -2,6 +2,9 @@
 
 Rules for files under `src/Shuffle-Core/` (published as `@shuffleio/shuffle-core`). Read the root `AGENTS.md` as well.
 
+## Alluvial loading
+- Keep the real chart mounted during reads; publish independent tool and workflow answers separately, with stable app-ID keys and image-local fades, so slow reads do not replace the whole chart.
+
 ## Report Export
 
 - Report export is a shared library surface: `ExportReportDialog`, `REPORT_SECTIONS`/`visibleReportSections`, `buildSectionTable` and `buildReportPdf` are exported from the library entry, so any area of the platform or host app can offer the same section picker instead of building its own.

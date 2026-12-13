@@ -33,6 +33,8 @@ const DOCS_CHART_SOURCES: NonNullable<UsecaseAlluvialDiagramProps['overview']>['
 // Documentation chart width on roomy screens: 100px wider than the chart's built-in default.
 const DOCS_CHART_WIDTH = 640;
 const DOCS_CHART_SCALE = 1.2;
+// The chart needs room for its full size; with less, the documentation page hides it instead of squeezing it.
+const DOCS_CHART_MIN_SPACE = Math.ceil((DOCS_CHART_WIDTH + 32) * DOCS_CHART_SCALE);
 
 const linkStyle = { display: 'block', py: 1, color: 'text.primary', textDecoration: 'none', fontSize: 15, overflowWrap: 'anywhere', '&:hover': { color: 'primary.main', textDecoration: 'underline' } };
 
@@ -206,7 +208,8 @@ export default function DocsIndexPage() {
             linkComponent={Link}
             hideIllustration
             afterHero={
-              <Box ref={setChartSlot} component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, display: 'flex', justifyContent: 'center', pt: `${23 + 30 * (chartScale - 1)}px`, mb: `${-53 - 30 * (chartScale - 1)}px` }}>
+              <Box ref={setChartSlot} sx={{ width: '100%', minWidth: 0, display: 'flex', flexDirection: 'column', containerType: 'inline-size' }}>
+              <Box component="section" aria-label="Usecase alluvial chart" sx={{ width: '100%', minWidth: 0, display: 'flex', justifyContent: 'center', pt: `${23 + 30 * (chartScale - 1)}px`, mb: `${-53 - 30 * (chartScale - 1)}px`, [`@container (max-width: ${DOCS_CHART_MIN_SPACE - 1}px)`]: { display: 'none' } }}>
                 <Box sx={{ width: `calc(100% / ${chartScale})`, maxWidth: DOCS_CHART_WIDTH + 32, zoom: chartScale }}>
                   <UsecaseAlluvialDiagram
                     chartWidth={chartWidth ?? DOCS_CHART_WIDTH}
@@ -218,6 +221,7 @@ export default function DocsIndexPage() {
                     overview={chartOverview}
                   />
                 </Box>
+              </Box>
               </Box>
             }
             searchSlot={

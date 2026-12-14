@@ -713,7 +713,7 @@ import {
   providerLabelOfAuthEntry,
 } from '@/Shuffle-Core/llmProviderDetect';
 import { switchActiveLLM } from '@/Shuffle-Core/llmActiveProvider';
-import { appRequiresAuthentication, isNoAuthApp, normalizeAppName } from '@/Shuffle-Core/noAuthApps';
+import { appRequiresAuthentication, getBuiltInAppImage, isNoAuthApp, normalizeAppName } from '@/Shuffle-Core/noAuthApps';
 import { parseScheduleHint } from '@/Shuffle-MCPs/scheduleHint';
 import AgentRunDiagnosisBanner from '@/Shuffle-MCPs/components/AgentRunDiagnosisBanner';
 import { isAiAuthFailure, isAiAuthText } from '@/Shuffle-MCPs/agentDiagnosis';
@@ -3658,6 +3658,34 @@ const AgentUI: React.FC<AgentUIProps> = ({
       return !!appName && normalizeAgentAppName(a.name || '') === target;
     });
   }, [availableApps]);
+
+  // Logos by app name, from the org's app list. Not from availableApps: that list is only loaded when an
+  // API key is set (never in Shuffle Core, which signs in by cookie), and its auth entries carry no images.
+  const [appLogos, setAppLogos] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let cancelled = false;
+    fetchApps({
+      baseUrl: apiBaseUrl ? apiBaseUrl.replace(/\/+$/, '') : API_CONFIG.baseUrl,
+      apiKey: apiKey || API_CONFIG.apiKey,
+      orgId: orgId || null,
+    }).then((apps) => {
+      if (cancelled || !Array.isArray(apps)) return;
+      const logos: Record<string, string> = {};
+      for (const app of apps) {
+        const image = app?.large_image || app?.image_url || app?.image;
+        if (app?.name && image) logos[normalizeAgentAppName(app.name)] = image;
+      }
+      setAppLogos(logos);
+    }).catch(() => { /* no logos */ });
+    return () => { cancelled = true; };
+  }, [apiBaseUrl, apiKey, orgId]);
+
+  // Icon for an app the chat shows (approval cards): authenticated apps, the org's apps, then Shuffle's built-in ones
+  const getAppIcon = useCallback((appName: string) => {
+    const target = normalizeAgentAppName(appName || '');
+    if (!target) return undefined;
+    return availableApps.find((a) => normalizeAgentAppName(a.name || '') === target)?.icon || appLogos[target] || getBuiltInAppImage(target) || undefined;
+  }, [availableApps, appLogos]);
 
   // Unique apps that require authentication and are not yet authenticated.
   // Combines:
@@ -8220,6 +8248,7 @@ const AgentUI: React.FC<AgentUIProps> = ({
               if (execution?.execution_id) getExecution(execution.execution_id, execution.authorization);
             }}
             isAppAuthenticated={isAppAuthenticated}
+            getAppIcon={getAppIcon}
             authUnknown={authUnknown}
             onAuthenticateApp={(app) => {
               if (renderAppDetailDrawer) {

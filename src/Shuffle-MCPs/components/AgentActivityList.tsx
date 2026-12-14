@@ -1787,4 +1787,4 @@ const AgentActivityList = ({
 };
 
 export default AgentActivityList;
-export { getRunTitle, getRunSubtitle, formatDuration, getTimeAgo, STATUS_CONFIG };
+export { getRunTitle, getRunSubtitle, formatDuration, getTimeAgo, STATUS_CONFIG, stripMarkdown };

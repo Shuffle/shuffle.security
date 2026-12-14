@@ -664,7 +664,8 @@ export const buildChatThread = ({
       closeGroup();
       const continueField = getField(decision, 'continue');
       if (continueField) {
-        const answer = knownAnswers[id] || recovered(turn);
+        // The backend keeps the replaced answer in the continue decision's "output" field (older runs don't have it)
+        const answer = knownAnswers[id] || getField(decision, 'output')?.value || recovered(turn);
         if (answer) items.push({ type: 'agent', text: answer, key: `answer-turn-${turn}` });
         turn += 1;
         if (continueField.answer) items.push({ type: 'user', text: stripModePrefix(continueField.answer), key: `continue-${id}` });

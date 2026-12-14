@@ -19,7 +19,7 @@ import { createPortal } from 'react-dom';
 import { Box, Button, ButtonBase, CircularProgress, Collapse, IconButton, InputBase, MenuItem, Popover, Select, Tooltip, Typography } from '@mui/material';
 import { Bookmark, History, MessageCirclePlus, Undo2 } from 'lucide-react';
 import ShuffleMarkdown from '@/Shuffle-Core/components/Markdown';
-import { getRunTitle, getTimeAgo } from '@/Shuffle-MCPs/components/AgentActivityList';
+import { getRunTitle, getTimeAgo, stripMarkdown } from '@/Shuffle-MCPs/components/AgentActivityList';
 import { searchAgentActivity, type AgentRun } from '@/Shuffle-MCPs/agentActivity';
 import { toast } from '@/Shuffle-Core/toast';
 import {
@@ -156,6 +156,8 @@ export interface AgentChatViewProps {
   stopping?: boolean;
   onRefresh: () => void;
   isAppAuthenticated: (appName: string, appId?: string | null) => boolean;
+  /** The app's logo URL, if known (shown on approval cards). */
+  getAppIcon?: (appName: string) => string | undefined;
   /** True while the auth list is loading or failed to load: no app is reported as missing auth then. */
   authUnknown?: boolean;
   /** Opens the credentials flow for an app (AgentUI's app drawer, or the app page). */
@@ -318,7 +320,8 @@ const approvalEyebrowSx = { ...mutedSx, fontSize: '0.6875rem', fontWeight: 600, 
 const approvalScrollSx = { whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowY: 'auto' } as const;
 const APPROVAL_SECRET_FIELD = /pass(word)?|secret|token|api[_-]?key|authori[sz]ation|cookie|private[_-]?key|credential/i;
 
-const ApprovalCard: React.FC<{ decision: ChatDecision; label: string; busy: boolean; onAnswer: (approve: boolean) => void }> = ({ decision, label, busy, onAnswer }) => {
+const ApprovalCard: React.FC<{ decision: ChatDecision; label: string; busy: boolean; appIcon?: string; onAnswer: (approve: boolean) => void }> = ({ decision, label, busy, appIcon, onAnswer }) => {
+  const [iconFailed, setIconFailed] = useState(false);
   const [showParameters, setShowParameters] = useState(false);
   const preview = useMemo(() => getApprovalPreview(decision, label), [decision, label]);
   const destructive = preview.kind === 'destructive';
@@ -334,10 +337,21 @@ const ApprovalCard: React.FC<{ decision: ChatDecision; label: string; busy: bool
       <Box sx={{ px: 1.5, pt: 1.25, pb: 1 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
           <Typography sx={approvalEyebrowSx}>Approval needed</Typography>
-          <Typography sx={{ ...mutedSx, ...(destructive ? { color: 'hsl(var(--destructive))' } : {}) }}>{preview.app} · {preview.kindLabel}</Typography>
+          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, alignSelf: 'center' }}>
+            {/* The app's own logo, so it's clear at a glance which account this touches */}
+            {appIcon && !iconFailed && (
+              <Box component="img" src={appIcon} alt="" onError={() => setIconFailed(true)} sx={{ width: 16, height: 16, borderRadius: '4px', objectFit: 'contain', flexShrink: 0 }} />
+            )}
+            <Typography sx={{ ...mutedSx, ...(destructive ? { color: 'hsl(var(--destructive))' } : {}) }}>{preview.app} · {preview.kindLabel}</Typography>
+          </Box>
         </Box>
         <Typography sx={{ ...textSx, fontWeight: 600, mt: 0.5 }}>{preview.title}</Typography>
-        {decision.reason && <Typography sx={{ ...mutedSx, mt: 0.25, lineHeight: 1.5 }}>{decision.reason}</Typography>}
+        {/* The agent writes its reason in markdown */}
+        {decision.reason && (
+          <Box sx={{ ...mutedSx, mt: 0.25, lineHeight: 1.5, wordBreak: 'break-word', '& p': { m: 0, lineHeight: 1.5 }, '& p + p': { mt: 0.5 }, '& ul, & ol': { my: 0.25, pl: 2.25 }, '& code': { fontSize: '0.75rem' } }}>
+            <ShuffleMarkdown>{decision.reason}</ShuffleMarkdown>
+          </Box>
+        )}
       </Box>
 
       {preview.note && (
@@ -512,6 +526,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   stopping = false,
   onRefresh,
   isAppAuthenticated,
+  getAppIcon,
   authUnknown = false,
   onAuthenticateApp,
   onRefreshAuthenticatedApps,
@@ -547,6 +562,8 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   const [historyError, setHistoryError] = useState('');
   // A reply or follow-up the backend hasn't recorded yet, shown so it doesn't vanish until it has
   const [pendingMessage, setPendingMessage] = useState('');
+  // True from the click until onStart/onSubmit returns; they await other work before busy turns on
+  const [sending, setSending] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   // Answers seen in this session, by finish decision id. A follow-up rewrites that
@@ -622,6 +639,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   const atBottomRef = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [fillHeight, setFillHeight] = useState(0);
+  const [scrollGutter, setScrollGutter] = useState(0);
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (composerContainer || !root) return undefined;
@@ -634,6 +652,16 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
       let top = root.getBoundingClientRect().top;
       for (let el = root.parentElement; el; el = el.parentElement) top += el.scrollTop;
       setFillHeight(Math.max(320, Math.floor(window.innerHeight - top - CHAT_BOTTOM_GAP)));
+      // Room between the chat column and the right edge of whatever clips it (the window at most), so the
+      // thread's scrollbar can sit there instead of beside the messages
+      let edge = document.documentElement.clientWidth;
+      for (let el = root.parentElement; el && el !== document.body; el = el.parentElement) {
+        if (getComputedStyle(el).overflowX !== 'visible') {
+          edge = Math.min(edge, el.getBoundingClientRect().right - (el.offsetWidth - el.clientWidth));
+          break;
+        }
+      }
+      setScrollGutter(Math.max(0, Math.floor(edge - root.getBoundingClientRect().right)));
     };
     measure();
     // Anything above the chat changing height moves it, so watch the page as well as the chat
@@ -740,8 +768,8 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   // Drop the pending message once the run shows it, or when sending it failed
   const pendingRecorded = !!pendingMessage && thread.some((item) => item.type === 'user' && item.text === pendingMessage);
   useEffect(() => {
-    if (pendingMessage && (pendingRecorded || (!busy && !isRunning))) setPendingMessage('');
-  }, [pendingMessage, pendingRecorded, busy, isRunning]);
+    if (pendingMessage && (pendingRecorded || (!sending && !busy && !isRunning))) setPendingMessage('');
+  }, [pendingMessage, pendingRecorded, sending, busy, isRunning]);
 
   // Keep the newest message in view. A new message always scrolls; new steps only
   // follow along when the reader is already near the bottom, so reading isn't interrupted.
@@ -775,20 +803,22 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
 
   const send = async (raw?: string) => {
     const text = (raw ?? input).trim();
-    if (!text || busy || (isRunning && !waitingQuestion)) return;
+    if (!text || busy || sending || (isRunning && !waitingQuestion)) return;
     setInput('');
-
-    if (waitingQuestion?.run_details?.id) {
-      setPendingMessage(text);
-      await onSubmit(waitingQuestion.run_details.id, { answer: { index: questionIndex, value: text } });
-      return;
+    // Show the message right away; the run records it only after the request and the next poll
+    setPendingMessage(text);
+    setSending(true);
+    try {
+      if (waitingQuestion?.run_details?.id) {
+        await onSubmit(waitingQuestion.run_details.id, { answer: { index: questionIndex, value: text } });
+      } else if (finished && finishDecision?.run_details?.id) {
+        await onSubmit(finishDecision.run_details.id, { continue: compose(text) }, true);
+      } else {
+        await onStart(compose(text));
+      }
+    } finally {
+      setSending(false);
     }
-    if (finished && finishDecision?.run_details?.id) {
-      setPendingMessage(text);
-      await onSubmit(finishDecision.run_details.id, { continue: compose(text) }, true);
-      return;
-    }
-    await onStart(compose(text));
   };
 
   // The workflow as it was before this chat comes from its saved revisions, not from
@@ -1018,7 +1048,8 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
     const duration = starts.length && ends.length ? Math.max(...ends) - Math.min(...starts) : 0;
     const current = item.steps[item.steps.length - 1];
     // The reason is written in the present tense ("Looking up actions for Gmail..."), the label in the past
-    const currentText = current ? (current.reason || describeStep(current, labels).label) : 'Working';
+    // One line, so the reason's markdown is reduced to plain text instead of rendered
+    const currentText = current ? (stripMarkdown(current.reason || '') || describeStep(current, labels).label) : 'Working';
     const toggleGroup = () => setOpenGroups((prev) => ({ ...prev, [item.key]: !open }));
 
     const stepIds = new Set(item.steps.map(stepId));
@@ -1078,6 +1109,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
           decision={waitingApproval}
           label={label}
           busy={busy}
+          appIcon={getAppIcon?.(waitingApproval.tool || '')}
           onAnswer={(approve) => onSubmit(approvalId, { approve: approve ? 'true' : 'false' })}
         />
       );
@@ -1535,6 +1567,8 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
         sx={{
           flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0,
           ...(composerContainer ? {} : { overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', pb: 1 }),
+          // Reach out to the right edge (scrollbar there) and pad back by the same amount, so messages keep their width
+          ...(composerContainer || !scrollGutter ? {} : { mr: `-${scrollGutter}px`, pr: `${scrollGutter}px` }),
         }}
       >
         {!executionId && !busy && thread.length === 0 && (
@@ -1549,7 +1583,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
         {thread.map(renderItem)}
         {pendingMessage && !pendingRecorded && renderItem({ type: 'user', text: pendingMessage, key: 'pending-message' })}
         {/* Starting a run or sending a reply waits for the agent's first LLM round, which takes a while */}
-        {(busy || working) && !liveGroupKey && (busy || lastItem) && (
+        {(busy || sending || working) && !liveGroupKey && (busy || sending || lastItem) && (
           <Box sx={{ my: 1, py: 0.375, ...enterSx }}>
             <Box component="span" sx={{ ...mutedSx, ...shimmerSx }}>Thinking</Box>
           </Box>

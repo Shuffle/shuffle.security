@@ -70,3 +70,33 @@ export const prefetchCommonRoutes = () => {
   else window.setTimeout(warm, 1500);
 };
 
+
+/**
+ * Start downloading the page being opened as early as possible.
+ *
+ * Called while the app starts, before the sign-in check and the first render,
+ * so a signed-in visitor landing directly on a heavy page does not wait for
+ * those before its code is even requested. Only an exact match is warmed, and
+ * only when this browser has a saved session: a signed-out visitor sees the
+ * public description instead and never needs the page.
+ */
+export const prefetchEntryRoute = (pathname: string) => {
+  try {
+    if (!window.localStorage.getItem('session_token') && !window.localStorage.getItem('shuffle_user_info')) return;
+  } catch {
+    return;
+  }
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (loaders[path]) run(path);
+  else if (/^\/incidents\/[^/]+$/.test(path) && !entryExcluded.has(path)) run('/incidents/:id');
+};
+
+/** Pages under /incidents that are their own page, not an incident. */
+const entryExcluded = new Set([
+  '/incidents/custom-fields',
+  '/incidents/ioc-types',
+  '/incidents/observables',
+  '/incidents/response-actions',
+  '/incidents/templates',
+  '/incidents/threat-feeds',
+]);

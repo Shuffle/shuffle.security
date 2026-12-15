@@ -1017,14 +1017,20 @@ const IncidentsPage = () => {
     const init = async () => {
       // Ensure default Threat Feeds & IOC Types exist for this org
       ensureDefaultsInitialized();
+      // Ask for the list straight away. The one-time legacy migration check
+      // reads two old categories first, and waiting for it delayed the first
+      // rows on every browser that had not recorded the migration yet.
+      const firstLoad = fetchItems();
       const migratedCount = await migrateToIncidents();
-      if (migratedCount > 0) {
-        await new Promise(resolve => setTimeout(resolve, 1500));
-      }
       // Demo incidents are now treated as real ones — they show up with a
       // "Demo" badge instead of being silently swept away. Explicit cleanup
       // still happens via "Clean up demo data" on the dashboard.
-      await fetchItems();
+      await firstLoad;
+      if (migratedCount > 0) {
+        // Migrated items were written after the list was requested.
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        await fetchItems();
+      }
     };
     init();
   }, [fetchItems]);

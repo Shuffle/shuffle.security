@@ -1035,6 +1035,9 @@ export const filterItemsByCategory = <T extends { category?: string }>(items: T[
 export const getDatastorePageSize = (category: string, limit?: number): number =>
   limit ?? (category === DATASTORE_CATEGORIES.INCIDENTS ? 50 : 100);
 
+/** Categories whose /api/v2 list answered with its own settings and total. */
+const listCarriesInfo = new Set<string>();
+
 /**
  * Get all items in a category with optional cursor-based pagination
  */
@@ -1091,6 +1094,10 @@ export const getDatastoreByCategory = async (
   if (cursor) {
     url += `&cursor=${encodeURIComponent(cursor)}`;
   }
+  // Ask for the settings and total alongside the list instead of after it, so
+  // the rows are not held back by a second round trip. Skipped for a category
+  // whose list already carried them earlier in this session.
+  const infoRequest = wantsInfo && !listCarriesInfo.has(category) ? loadInfo() : null;
 
   const requestUrl = getApiUrl(url);
   const baseDiagnostics: DatastoreDiagnostics = {
@@ -1250,8 +1257,11 @@ export const getDatastoreByCategory = async (
     const data: any = fromCategoryPath && parsed && typeof parsed === 'object'
       ? normalizeDatastoreList(parsed, category, orgId)
       : parsed;
-    if (fromCategoryPath && wantsInfo && (!data.category_config || typeof data.total_amount !== 'number')) {
-      const info = await loadInfo();
+    if (fromCategoryPath && wantsInfo && data.category_config && typeof data.total_amount === 'number') {
+      listCarriesInfo.add(category);
+    } else if (fromCategoryPath && wantsInfo) {
+      listCarriesInfo.delete(category);
+      const info = await (infoRequest ?? loadInfo());
       if (!data.category_config && info?.category_config) data.category_config = info.category_config;
       if (typeof data.total_amount !== 'number' && typeof info?.total_amount === 'number') data.total_amount = info.total_amount;
     }

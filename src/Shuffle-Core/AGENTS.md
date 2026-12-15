@@ -20,3 +20,6 @@ Rules for files under `src/Shuffle-Core/` (published as `@shuffleio/shuffle-core
 
 ## App images
 - An app without its own image resolves through `publicAppImage(name)` (publicAppImages.ts), the same lookup AppFallbackIcon, the app sidebar and chart bubbles use; add a missing logo to that map instead of handling it in one view.
+
+## List loading
+- `getDatastoreByCategory` requests a list's settings and total alongside the list, never after it, and a page's first list request never waits on one-time checks (such as the legacy incident migration): sequential reads before the first rows were the main cause of slow first content.

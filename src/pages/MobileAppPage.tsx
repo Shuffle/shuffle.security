@@ -122,9 +122,6 @@ const MobileAppPage: React.FC = () => (
           <Button component="a" href="https://github.com/shuffle/shuffle/blob/main/.github/install-guide.md" target="_blank" rel="noopener noreferrer" variant="outlined" sx={{ height: 44 }}>
             Read the install guide
           </Button>
-          <Button component={Link} to="/pricing" variant="text" sx={{ height: 44 }}>
-            Self-hosted pricing
-          </Button>
         </Box>
       </Container>
     </Box>

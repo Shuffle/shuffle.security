@@ -302,7 +302,6 @@ const DocsPage = ({
             { label: 'Usecases', to: '/usecases' },
             { label: 'Apps', to: '/apps' },
             { label: 'Features', to: '/#features' },
-            { label: 'Pricing', to: '/pricing' },
           ].map((item) => (
             <Typography
               key={item.to}

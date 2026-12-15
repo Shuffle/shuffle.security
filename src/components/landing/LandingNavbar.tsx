@@ -35,7 +35,6 @@ const mobileExploreLinks = [
   { label: 'Usecases', href: '/usecases', internal: true },
   { label: 'Apps & Integrations', href: '/apps', internal: true },
   { label: 'Documentation', href: '/docs', internal: true },
-  { label: 'Pricing', href: '/pricing', internal: true },
 ];
 
 const mobilePlatformLinks = [

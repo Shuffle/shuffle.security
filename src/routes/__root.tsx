@@ -15,6 +15,7 @@ import { ThemeProvider as MuiThemeProvider, CssBaseline, Box } from "@mui/materi
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import appCss from "../styles.css?url";
+import appCssText from "../styles.css?inline";
 
 import { createMuiTheme } from "@/theme/muiTheme";
 import { ThemeProvider, useTheme, applyDomTheme } from "@/context/ThemeContext";
@@ -138,14 +139,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:site", content: "@shuffleio" },
     ],
     links: [
-      { rel: "stylesheet", href: appCss },
+      // Published pages carry the stylesheet inside the HTML (see RootShell).
+      ...(INLINE_APP_CSS_ENABLED ? [] : [{ rel: "stylesheet", href: appCss }]),
       { rel: "icon", type: "image/x-icon", href: "/favicon.ico" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
+      // Font faces are declared in styles.css; only the font files come from here.
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap",
-      },
       { rel: "manifest", href: "/manifest.json" },
       { rel: "apple-touch-icon", href: "/pwa-192x192.png" },
     ],
@@ -202,7 +200,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           publisher: { "@type": "Organization", name: "Shuffle Security", url: "https://shuffle.security" },
         }),
       },
-      { src: "https://js.stripe.com/v3" },
     ],
   }),
   shellComponent: RootShell,
@@ -211,11 +208,29 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+/**
+ * On published pages the main stylesheet travels inside the HTML. As a separate
+ * file it was requested together with every script the page preloads and, on a
+ * slow connection, finished seconds after the HTML, holding back the first
+ * paint. The server embeds the text; the browser bundle leaves it out and reads
+ * it back from the page, so a client re-render of the shell keeps the styles.
+ * The preview keeps the linked file so style edits update live.
+ */
+const INLINE_APP_CSS_ENABLED = import.meta.env.PROD;
+const INLINE_APP_CSS: string = !INLINE_APP_CSS_ENABLED
+  ? ""
+  : import.meta.env.SSR
+    ? appCssText
+    : (typeof document !== "undefined" && document.querySelector("style[data-app-css]")?.textContent) || "";
+
 function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <script src="/env-config.js" />
+        {INLINE_APP_CSS_ENABLED && (
+          <style data-app-css="" suppressHydrationWarning dangerouslySetInnerHTML={{ __html: INLINE_APP_CSS }} />
+        )}
         <HeadContent />
       </head>
       <body>

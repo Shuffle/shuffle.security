@@ -11,15 +11,12 @@ import { useLocation, useNavigate } from '@/lib/router-compat';
 import {
   AskAiWidget,
   API_CONFIG,
-  getActivePageEntityName,
   isAgentRoute,
-  resolveAgentContext,
   type AgentRunDrawerTab,
   type AgentUIProps,
 } from '@/Shuffle-MCPs';
 import PermissionsPanel from '@/components/agent/PermissionsPanel';
 import { LocalLLMConfig } from '@/Shuffle-Core';
-import { toast } from '@/lib/toast';
 import { AppDetailDrawer, AppSearchDrawer } from '@/components/lazy/drawers';
 import { useTheme } from '@/context/ThemeContext';
 import {
@@ -31,7 +28,8 @@ import {
 import { useScheduleAgentRun } from '@/hooks/useScheduleAgentRun';
 import { useIsSupport } from '@/hooks/useIsSupport';
 import { useAuth } from '@/context/AuthContext';
-import { getActiveDocSelectedText } from '@/lib/docsPromptContext';
+import { extractCleanDisplayPrompt } from '@/lib/docsPromptContext';
+import { docsSearchHref } from '@/lib/docsSearch';
 
 export interface GlobalAgentDrawerProps {
   /** Override sideshift behavior globally (defaults to route rule or true) */
@@ -80,20 +78,18 @@ const GlobalAgentDrawer = ({ sideshift, onReady }: GlobalAgentDrawerProps = {}) 
   const scheduleAgentRun = useScheduleAgentRun();
   const isSupport = useIsSupport();
   const { isAuthenticated, userInfo } = useAuth();
-  const openPublicSearch = useCallback(() => {
-    const selectedText = getActiveDocSelectedText()?.trim() || '';
-    const entityName = getActivePageEntityName()?.trim() || '';
-    const context = resolveAgentContext(location.pathname, location.search);
-    const askLabel = context.buttonLabelFn?.(entityName) || context.buttonLabel || '';
-    const pageSubject = askLabel.replace(/^Ask(?: about)?\s+/i, '').trim();
-    const query = selectedText || entityName || pageSubject;
-    toast.info('Unauthenticated Agent use coming soon');
-    void navigate(`/search?q=${encodeURIComponent(query)}`);
-    setOpen(false);
-    try {
-      localStorage.setItem('shuffle_agent_drawer_open', 'false');
-    } catch { /* ignore */ }
-  }, [location.pathname, location.search, navigate]);
+  const searchPublicDocs = useCallback<NonNullable<AgentUIProps['submitOverride']>>(
+    ({ input }) => {
+      const query = extractCleanDisplayPrompt(input);
+      if (!query) return;
+      void navigate(docsSearchHref(query));
+      setOpen(false);
+      try {
+        localStorage.setItem('shuffle_agent_drawer_open', 'false');
+      } catch { /* ignore */ }
+    },
+    [navigate],
+  );
   // Pass the already-resolved theme ('light' | 'dark') rather than 'system'.
   // The MCP library's 'auto' mode re-detects via DOM ancestors and can pick
   // up an unrelated scope, which made the Choose LLM drawer render light.
@@ -116,10 +112,6 @@ const GlobalAgentDrawer = ({ sideshift, onReady }: GlobalAgentDrawerProps = {}) 
     const handler = (e: Event) => {
       if (isAgentDisabled) return;
       const detail = (e as CustomEvent<AgentDrawerOpenDetail>).detail;
-      // AskAiWidget observes this same event and routes signed-out opens to
-      // public search through onOpenChange. Handling it here as well would
-      // trigger the handoff twice.
-      if (!isAuthenticated) return;
       const nextTab = (detail?.tab ?? 'run') as AgentRunDrawerTab;
       if (detail?.defaultInput !== undefined) {
         setDefaultInput(detail.defaultInput);
@@ -142,7 +134,7 @@ const GlobalAgentDrawer = ({ sideshift, onReady }: GlobalAgentDrawerProps = {}) 
     };
     window.addEventListener(AGENT_DRAWER_OPEN_EVENT, handler);
     return () => window.removeEventListener(AGENT_DRAWER_OPEN_EVENT, handler);
-  }, [isAgentDisabled, isAuthenticated, openPublicSearch]);
+  }, [isAgentDisabled]);
 
   // Auto-close if user navigates to /agents or /agent, or on mobile route changes
   useEffect(() => {
@@ -214,10 +206,6 @@ const GlobalAgentDrawer = ({ sideshift, onReady }: GlobalAgentDrawerProps = {}) 
       open={open}
       sideshift={sideshift}
       onOpenChange={(nextOpen: boolean) => {
-        if (nextOpen && !isAuthenticated) {
-          openPublicSearch();
-          return;
-        }
         setOpen(nextOpen);
         try {
           localStorage.setItem('shuffle_agent_drawer_open', String(nextOpen));
@@ -259,6 +247,8 @@ const GlobalAgentDrawer = ({ sideshift, onReady }: GlobalAgentDrawerProps = {}) 
         isSupport,
         defaultInput,
         autoSubmit,
+        submitOverride: isAuthenticated ? undefined : searchPublicDocs,
+        submitTooltip: isAuthenticated ? undefined : 'Search documentation',
         incidentId,
         incidentContext,
         renderToolDrawer: (p: any) => <AppSearchDrawer {...(p as any)} />,

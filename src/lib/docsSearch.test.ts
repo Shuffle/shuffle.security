@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { docsSearchHref, docsSearchSchema } from './docsSearch';
+import { composeDocPromptInput, extractCleanDisplayPrompt } from './docsPromptContext';
 
 describe('Documentation discovery search', () => {
   it('opens documentation discovery with the submitted query', () => {
@@ -11,6 +12,11 @@ describe('Documentation discovery search', () => {
     expect(docsSearchSchema.parse({ q: 'phishing' })).toEqual({ q: 'phishing' });
     expect(docsSearchSchema.parse({})).toEqual({});
     expect(docsSearchSchema.parse({ q: 12 })).toEqual({});
+  });
+
+  it('uses only the visitor question when a signed-out agent prompt becomes a search', () => {
+    const composed = composeDocPromptInput('How do I ingest email?', '/docs', 'Docs', null);
+    expect(docsSearchHref(extractCleanDisplayPrompt(composed))).toBe('/docs?q=How%20do%20I%20ingest%20email%3F');
   });
 
   it('returns to documentation discovery when search is cleared', () => {

@@ -261,7 +261,15 @@ export default function DocsIndexPage() {
                       component={Link}
                       to={`/login?view=${encodeURIComponent(docsSearchHref(query))}`}
                       variant="contained"
-                      sx={{ height: 36, textTransform: 'none', whiteSpace: 'nowrap' }}
+                      sx={{
+                        height: 36,
+                        textTransform: 'none',
+                        whiteSpace: 'nowrap',
+                        // DocsLanding has its own scoped accent; this action uses the site's brand color.
+                        bgcolor: themeContext.brandColor || '#FF6600',
+                        color: 'hsl(var(--primary-foreground))',
+                        '&:hover': { bgcolor: themeContext.brandColor || '#FF6600' },
+                      }}
                     >
                       Log in to use agent
                     </Button>

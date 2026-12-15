@@ -1,6 +1,6 @@
 # Roadmap
 
-- [x] Signed-out Ask about X redirects to /search?q=<x>, shows the coming-soon notification, and offers support and agent-login actions on results; desktop/mobile browser flow and shared search tests pass.
+- [x] Signed-out Ask about X opens the chat for a question, then submits to /docs?q=<question>; support and Shuffle-orange agent-login actions remain on results. Browser flow, privacy checks, and search tests pass.
 - [x] Dashboard setup loading keeps the completed overview mounted instead of replaying it. Controlled refresh probe records one charts mount; the real signed-in backend is unavailable here.
 
 - [x] Standardise documentation discovery, popup, and existing search results on one multi-type search implementation. Thirteen tests pass; controlled desktop/mobile checks verify result types, popup cache reuse, Enter and result navigation.

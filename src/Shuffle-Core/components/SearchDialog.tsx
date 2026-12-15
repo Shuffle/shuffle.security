@@ -56,11 +56,14 @@ export interface SearchDialogProps {
   onNavigate?: (path: string) => void;
   /** Host-owned discovery destination for Enter without a selected result and See all. */
   onSearchSubmit?: (query: string) => void;
+  /** Optional text already present when the host opens search, such as selected documentation. */
+  initialQuery?: string;
   /** Opens a usecase in the host's usecase sidebar. Without it, the usecase page is opened instead. */
   onOpenUsecase?: (usecaseId: string) => void;
   /** Paths owned by another product that this host also serves; their results open here instead of leaving. */
   isLocalPath?: (path: string) => boolean;
   enableCorrelations?: boolean;
+  isAuthenticated?: boolean;
   userdata?: any;
   theme?: 'light' | 'dark' | 'auto';
 }
@@ -71,9 +74,11 @@ export const SearchDialog = ({
   hostPlatform = 'auto',
   onNavigate,
   onSearchSubmit,
+  initialQuery = '',
   isLocalPath,
   onOpenUsecase,
   enableCorrelations = true,
+  isAuthenticated = true,
   userdata,
 }: SearchDialogProps) => {
   const [internalOpen, setInternalOpen] = useState(false);
@@ -114,17 +119,17 @@ export const SearchDialog = ({
   const [selectedIndex, setSelectedIndex] = useState(onSearchSubmit ? -1 : 0);
 
   const inputRef = useRef<HTMLInputElement>(null);
-  const { results: allResults, algoliaLoading, correlationsLoading } = useUnifiedSearch(query, { enableCorrelations, enabled: open });
+  const { results: allResults, algoliaLoading, correlationsLoading } = useUnifiedSearch(query, { enableCorrelations, enabled: open, isAuthenticated });
   const results = useMemo(() => previewSearchResults(allResults), [allResults]);
 
-  // Reset state on open
+  // Reset state on open, retaining any text the host explicitly handed over.
   useEffect(() => {
     if (open) {
-      setQuery('');
+      setQuery(initialQuery.trim());
       setSelectedIndex(onSearchSubmit ? -1 : 0);
       setTimeout(() => inputRef.current?.focus(), 50);
     }
-  }, [open, onSearchSubmit]);
+  }, [open, initialQuery, onSearchSubmit]);
 
   useEffect(() => {
     setSelectedIndex(onSearchSubmit ? -1 : 0);

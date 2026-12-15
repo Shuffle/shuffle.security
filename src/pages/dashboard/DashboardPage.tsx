@@ -848,8 +848,8 @@ const DashboardPage = () => {
           it renders BELOW the guide; once complete it moves to the top. */}
         {/* ── Setup Guide + Overview (order swaps when setup complete) ── */}
         <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-          {!setupLoading && (
-            <Box sx={{ mb: 2, mt: 3, order: allComplete ? 0 : 2 }}>
+          {/* Setup checks must not unmount and replay the completed overview. */}
+          <Box sx={{ mb: 2, mt: 3, order: allComplete ? 0 : 2 }}>
               {(() => {
                 const handleDashboardRefresh = () => {
                   // Bump key so AutomationDashboard re-fetches; also refresh Security data.
@@ -964,8 +964,7 @@ const DashboardPage = () => {
                   </Box>
                 );
               })()}
-            </Box>
-          )}
+          </Box>
           {/* ── Setup Checklist ──────────────────────────────────────────────────── */}
           <Box sx={{ mt: hasIngestedData && !allComplete ? 2 : 5, mb: allComplete ? 4 : 0, order: allComplete ? 2 : 1 }}>
             <Box

@@ -119,6 +119,7 @@ describe("Unified discovery pipeline", () => {
     expect(sources.correlations).not.toHaveBeenCalled();
     expect(answers.at(-1)?.searchError).toBe(false);
     expect(answers.at(-1)?.correlationResults).toEqual([]);
+    expect(answers.at(-1)?.matchedOrgWorkflows).toEqual([]);
     expect(answers.at(-1)?.matchedUsecases).toHaveLength(1);
   });
   it("hides cached private incident results after signing out", async () => {
@@ -128,6 +129,7 @@ describe("Unified discovery pipeline", () => {
     expect(answers.at(-1)?.correlationResults).toHaveLength(1);
     await render("email", 1, false);
     expect(answers.at(-1)?.correlationResults).toEqual([]);
+    expect(answers.at(-1)?.matchedOrgWorkflows).toEqual([]);
     expect(answers.at(-1)?.correlationsLoading).toBe(false);
   });
   it("does not read browser authentication or start searches during server rendering", async () => {
@@ -191,6 +193,17 @@ describe("Unified discovery pipeline", () => {
     const types = last.results.map((result) => result.type);
     expect(types.filter((type) => type !== "nav")[0]).toBe("usecase");
     expect(types.indexOf("app")).toBeGreaterThan(types.lastIndexOf("usecase"));
+  });
+  it("places documentation ahead of apps, workflows and other content", async () => {
+    await setup();
+    await render("email");
+    await settle();
+    const types = answers.at(-1)!.results.map(result => result.type);
+    expect(types.indexOf("doc")).toBeGreaterThan(types.lastIndexOf("usecase"));
+    expect(types.indexOf("doc")).toBeLessThan(types.indexOf("app"));
+    expect(types.indexOf("doc")).toBeLessThan(types.indexOf("org_workflow"));
+    expect(types.indexOf("doc")).toBeLessThan(types.indexOf("public_workflow"));
+    expect(types.indexOf("doc")).toBeLessThan(types.indexOf("correlation"));
   });
   it("places apps ahead of organization and community workflows", async () => {
     await setup();

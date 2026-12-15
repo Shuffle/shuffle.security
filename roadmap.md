@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Signed-out Ask about X opens the shared search, with pages, usecases and documentation prioritized. Nine search tests plus signed-out and signed-in Docs browser checks pass.
+- [x] Dashboard setup loading keeps the completed overview mounted instead of replaying it. Controlled refresh probe records one charts mount; the real signed-in backend is unavailable here.
+
 - [x] Standardise documentation discovery, popup, and existing search results on one multi-type search implementation. Thirteen tests pass; controlled desktop/mobile checks verify result types, popup cache reuse, Enter and result navigation.
 
 - [x] Consolidate getting-started documentation URLs with a permanent alias redirect preserving queries and section links; add the /usecases canonical without changing its indexing policy. Five tests and browser checks pass; changes await publication.

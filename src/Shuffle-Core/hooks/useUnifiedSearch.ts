@@ -105,7 +105,7 @@ export function useUnifiedSearch(
   // Synchronous filter for local tenant workflows (0ms latency, never blocks UI)
   const matchedOrgWorkflows = useMemo((): OrgWorkflowResult[] => {
     const q = query.trim().toLowerCase();
-    if (!q) return [];
+    if (!q || !isAuthenticated) return [];
 
     const synonyms = getSynonymsForQuery(q);
     const filtered = allWorkflows.filter((w) => {
@@ -116,7 +116,7 @@ export function useUnifiedSearch(
     });
 
     return filtered.map((w) => ({ type: "org_workflow", workflow: w }));
-  }, [query, allWorkflows]);
+  }, [query, allWorkflows, isAuthenticated]);
 
   // Fetch active usecases from API (with fallback to defaults)
   const { usecases: allUsecases = [] } = useUsecases();
@@ -238,16 +238,16 @@ export function useUnifiedSearch(
   // Flattened results for keyboard navigation
   const results: SearchResult[] = useMemo(() => {
     const list: SearchResult[] = [
-      // Pages lead, then usecases (the product's priority), then apps, then other content.
+      // Pages lead, then usecases and documentation, then apps and other content.
       ...filteredNavItems,
       ...matchedUsecases,
+      ...docResults.map((d) => ({ type: "doc" as const, doc: d })),
       ...appResults.map((app) => ({ type: "app" as const, app })),
       ...matchedOrgWorkflows,
       ...publicWorkflowResults.map((w) => ({
         type: "public_workflow" as const,
         workflow: w,
       })),
-      ...docResults.map((d) => ({ type: "doc" as const, doc: d })),
       ...directMatchCorrelations.map((c) => ({
         type: "correlation" as const,
         correlation: c,

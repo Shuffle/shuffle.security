@@ -8,9 +8,12 @@
  * request that arrives before it is ready is replayed once it has mounted.
  */
 
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AGENT_DRAWER_OPEN_EVENT, type AgentDrawerOpenDetail } from '@/lib/agentDrawer';
+import { SEARCH_OPEN_EVENT, type SearchOpenDetail } from '@/Shuffle-Core/components/searchEvents';
 import { useIdleReady } from '@/components/lazy/useIdleReady';
+import { SidebarSearchDialog } from '@/components/layout/SidebarSearchDialog';
+import { useAuth } from '@/context/AuthContext';
 import type { GlobalAgentDrawerProps } from './GlobalAgentDrawerImpl';
 
 export type { GlobalAgentDrawerProps } from './GlobalAgentDrawerImpl';
@@ -28,6 +31,13 @@ const wantsDrawerNow = (): boolean => {
 
 const GlobalAgentDrawer = (props: GlobalAgentDrawerProps = {}) => {
   const [requested, setRequested] = useState(false);
+  const { isAuthenticated } = useAuth();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchInitialQuery, setSearchInitialQuery] = useState('');
+  const openPublicSearch = useCallback((query: string) => {
+    setSearchInitialQuery(query);
+    setSearchOpen(true);
+  }, []);
   const pendingOpen = useRef<AgentDrawerOpenDetail | null>(null);
   const implReady = useRef(false);
   const idleReady = useIdleReady(requested);
@@ -43,22 +53,48 @@ const GlobalAgentDrawer = (props: GlobalAgentDrawerProps = {}) => {
     return () => window.removeEventListener(AGENT_DRAWER_OPEN_EVENT, onOpen);
   }, []);
 
-  if (!requested && !idleReady) return null;
+  // Signed-out pages have one persistent search owner. Keeping it mounted
+  // after close also preserves the usecase drawer owned by the popup.
+  useEffect(() => {
+    if (isAuthenticated) {
+      setSearchOpen(false);
+      return;
+    }
+    const onSearchOpen = (event: Event) => {
+      const detail = (event as CustomEvent<SearchOpenDetail>).detail;
+      setSearchInitialQuery(typeof detail?.query === 'string' ? detail.query : '');
+      setSearchOpen(true);
+    };
+    window.addEventListener(SEARCH_OPEN_EVENT, onSearchOpen);
+    return () => window.removeEventListener(SEARCH_OPEN_EVENT, onSearchOpen);
+  }, [isAuthenticated]);
 
   return (
-    <Suspense fallback={null}>
-      <GlobalAgentDrawerImpl
-        {...props}
-        onReady={() => {
-          implReady.current = true;
-          const detail = pendingOpen.current;
-          pendingOpen.current = null;
-          if (detail) {
-            window.dispatchEvent(new CustomEvent<AgentDrawerOpenDetail>(AGENT_DRAWER_OPEN_EVENT, { detail }));
-          }
-        }}
-      />
-    </Suspense>
+    <>
+      {!isAuthenticated && (
+        <SidebarSearchDialog
+          open={searchOpen}
+          initialQuery={searchInitialQuery}
+          onOpenChange={setSearchOpen}
+        />
+      )}
+      {(requested || idleReady) && (
+        <Suspense fallback={null}>
+          <GlobalAgentDrawerImpl
+            {...props}
+            onOpenPublicSearch={openPublicSearch}
+            onReady={() => {
+              implReady.current = true;
+              const detail = pendingOpen.current;
+              pendingOpen.current = null;
+              if (detail) {
+                window.dispatchEvent(new CustomEvent<AgentDrawerOpenDetail>(AGENT_DRAWER_OPEN_EVENT, { detail }));
+              }
+            }}
+          />
+        </Suspense>
+      )}
+    </>
   );
 };
 

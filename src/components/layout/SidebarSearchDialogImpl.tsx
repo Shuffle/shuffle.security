@@ -14,7 +14,7 @@ interface ImplProps extends SidebarSearchDialogProps {
   onMounted: () => void;
 }
 
-const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted }: ImplProps) => {
+const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted, initialQuery }: ImplProps) => {
   const navigate = useNavigate();
   const { resolvedTheme } = useTheme();
   const { isAuthenticated, userInfo, isLoading } = useAuth();
@@ -41,9 +41,11 @@ const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted }: ImplProps) =
       hostPlatform="security"
       onNavigate={(path: string) => navigate(path)}
       onSearchSubmit={submitSearch}
+      initialQuery={initialQuery}
       isLocalPath={isLocalSearchPath}
       onOpenUsecase={setUsecaseId}
       enableCorrelations={isAuthenticated}
+      isAuthenticated={isAuthenticated}
       theme={resolvedTheme}
     />
       <UsecaseDrawer

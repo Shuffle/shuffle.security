@@ -23,6 +23,8 @@ import {
   type GroupedDocsCategory,
 } from '@/components/docs/docGroups';
 import { SidebarSearchDialog } from '@/components/layout/SidebarSearchDialog';
+import { SEARCH_OPEN_EVENT } from '@/Shuffle-Core';
+import { useAuth } from '@/context/AuthContext';
 
 // In-memory session store for category expansion state per folder.
 // Preserves opened and closed categories as the user navigates across doc pages within the session,
@@ -88,6 +90,8 @@ export const DocsSidebar = ({
     toVisibleDocs(getFallbackDocs(folder), folder),
   );
   const [searchOpen, setSearchOpen] = useState(false);
+  const { isAuthenticated } = useAuth();
+  const openSearch = () => window.dispatchEvent(new Event(SEARCH_OPEN_EVENT));
 
   const folderKey = folder || 'docs';
   const isAutoExpandedSection =
@@ -161,17 +165,6 @@ export const DocsSidebar = ({
       storeListeners.delete(listener);
     };
   }, [folderKey]);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        setSearchOpen(true);
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -257,7 +250,7 @@ export const DocsSidebar = ({
     >
       <Box sx={{ px: 2, mb: 2 }}>
         <Box
-          onClick={() => setSearchOpen(true)}
+          onClick={openSearch}
           sx={{
             display: 'flex',
             alignItems: 'center',
@@ -296,7 +289,7 @@ export const DocsSidebar = ({
         </Box>
       </Box>
 
-      <SidebarSearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+      {isAuthenticated && <SidebarSearchDialog open={searchOpen} onOpenChange={setSearchOpen} />}
 
       {/* Render documentation grouped by category */}
       <Box sx={{ px: 1.5 }}>

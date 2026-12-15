@@ -43,7 +43,7 @@ const SidebarSearchDialogImpl = ({ open, onOpenChange, onMounted }: ImplProps) =
       onSearchSubmit={submitSearch}
       isLocalPath={isLocalSearchPath}
       onOpenUsecase={setUsecaseId}
-      enableCorrelations={true}
+      enableCorrelations={isAuthenticated}
       theme={resolvedTheme}
     />
       <UsecaseDrawer

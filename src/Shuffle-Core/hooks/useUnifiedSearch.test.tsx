@@ -32,7 +32,7 @@ vi.mock("./useUsecases", () => ({
     usecases: [
       {
         id: "email_case_management_1",
-        label: "Handle Email",
+        label: "Email reports",
         description: "",
         source: "email",
         target: "case_management",
@@ -55,16 +55,16 @@ let root: Root;
 let container: HTMLDivElement;
 let client: QueryClient;
 const answers: ReturnType<typeof useUnifiedSearch>[] = [];
-function Consumer({ query }: { query: string }) {
-  answers.push(useUnifiedSearch(query));
+function Consumer({ query, isAuthenticated = true }: { query: string; isAuthenticated?: boolean }) {
+  answers.push(useUnifiedSearch(query, { isAuthenticated }));
   return null;
 }
-async function render(query: string, count = 1) {
+async function render(query: string, count = 1, isAuthenticated = true) {
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
         {Array.from({ length: count }, (_, index) => (
-          <Consumer key={index} query={query} />
+          <Consumer key={index} query={query} isAuthenticated={isAuthenticated} />
         ))}
       </QueryClientProvider>,
     ),
@@ -109,6 +109,27 @@ async function settle() {
   });
 }
 describe("Unified discovery pipeline", () => {
+  it("skips private incident search and its loading/error state when signed out", async () => {
+    await setup();
+    sources.correlations.mockRejectedValue(new Error("Incident search could not be loaded"));
+    await render("email", 1, false);
+    expect(answers.at(-1)?.correlationsLoading).toBe(false);
+    await settle();
+    expect(sources.algolia).toHaveBeenCalledTimes(1);
+    expect(sources.correlations).not.toHaveBeenCalled();
+    expect(answers.at(-1)?.searchError).toBe(false);
+    expect(answers.at(-1)?.correlationResults).toEqual([]);
+    expect(answers.at(-1)?.matchedUsecases).toHaveLength(1);
+  });
+  it("hides cached private incident results after signing out", async () => {
+    await setup();
+    await render("email");
+    await settle();
+    expect(answers.at(-1)?.correlationResults).toHaveLength(1);
+    await render("email", 1, false);
+    expect(answers.at(-1)?.correlationResults).toEqual([]);
+    expect(answers.at(-1)?.correlationsLoading).toBe(false);
+  });
   it("does not read browser authentication or start searches during server rendering", async () => {
     await setup();
     renderToString(

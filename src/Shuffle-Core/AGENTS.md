@@ -13,6 +13,7 @@ Rules for files under `src/Shuffle-Core/` (published as `@shuffleio/shuffle-core
 - New report sections go into `REPORT_SECTIONS` in `components/dashboard/exportReport.ts`, and the picker rule there stays covered by `components/dashboard/exportReport.test.ts`.
 
 ## Search
+- Incident correlations require both `enableCorrelations` and the host's authenticated state in useUnifiedSearch; signed-out discovery excludes their requests, cached results, loading and errors.
 - Page results leave the product only through isExternalNavResult; a host passes `isLocalPath` for paths it also serves, so those links stay local in both popup and discovery.
 - Usecase results open the usecase sidebar: hosts pass `onOpenUsecase` to SearchDialog and render UsecaseDrawer; only a host without it falls back to the usecase page.
 - Result ordering lives in useUnifiedSearch (pages, then usecases filtered by the /usecases visibility rule, then apps, then other content); popup and documentation type indicators call searchResultIcon, so presentation stays consistent without copied selectors.

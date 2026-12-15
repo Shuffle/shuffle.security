@@ -37,6 +37,7 @@ export function useUnifiedSearch(
   query: string,
   { enableCorrelations = true, enabled = true, isAuthenticated = true } = {},
 ) {
+  const correlationsEnabled = enableCorrelations && isAuthenticated;
   const [scope, setScope] = useState<SearchRequestScope | null>(null);
   // Resolve browser-owned session and region only after hydration, updating the tenant cache key if they change.
   useEffect(() => {
@@ -76,7 +77,7 @@ export function useUnifiedSearch(
     enabled:
       enabled &&
       !!scope &&
-      enableCorrelations &&
+      correlationsEnabled &&
       correlationTerm.length >= 2 &&
       correlationTerm === term,
     staleTime: 30_000,
@@ -91,14 +92,14 @@ export function useUnifiedSearch(
   const publicWorkflowResults =
     algoliaTerm === term ? (algolia.data?.publicWorkflowResults ?? []) : [];
   const correlationResults =
-    enableCorrelations && correlationTerm === term
+    correlationsEnabled && correlationTerm === term
       ? (correlations.data ?? [])
       : [];
   const algoliaLoading =
     enabled && !!term && (algoliaTerm !== term || algolia.isFetching);
   const correlationsLoading =
     enabled &&
-    enableCorrelations &&
+    correlationsEnabled &&
     term.length >= 2 &&
     (correlationTerm !== term || correlations.isFetching);
   // Synchronous filter for local tenant workflows (0ms latency, never blocks UI)
@@ -277,7 +278,7 @@ export function useUnifiedSearch(
   const searchError =
     (algoliaTerm === term &&
       (algolia.isError || !!algolia.data?.errors.length)) ||
-    (enableCorrelations && correlationTerm === term && correlations.isError);
+    (correlationsEnabled && correlationTerm === term && correlations.isError);
   return {
     results,
     appResults,

@@ -370,7 +370,7 @@ export const formatDocAskAbout = (topic: string): string => {
 export const formatDocHelpTitle = (topic: string): string => {
   const t = (topic || '').trim();
   if (!t || t.toLowerCase() === 'docs' || t.toLowerCase() === 'documentation') {
-    return 'How can we help with Documentation?';
+    return 'How can we help?';
   }
   const lower = t.toLowerCase();
   if (lower === 'about' || lower === 'about shuffle' || lower === 'about us' || lower === 'shuffle') {

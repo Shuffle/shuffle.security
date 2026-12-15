@@ -24,11 +24,11 @@ export const getOrgBrandColorKey = (orgId: string) => `shuffle-brand-color:${org
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export const getSystemTheme = (): 'light' | 'dark' => {
-  if (typeof window === 'undefined') return 'dark';
+  if (typeof window === 'undefined') return 'light';
   try {
     return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
   } catch {
-    return 'dark';
+    return 'light';
   }
 };
 
@@ -211,7 +211,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   // server-rendered tree. The cached values are applied in the layout effect
   // below, which still runs before the browser paints.
   const [theme, setThemeState] = useState<ThemeMode>('system');
-  const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>('dark');
+  const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>('light');
   const [brandColor, setBrandColor] = useState<string | null>(null);
   const [brandName, setBrandName] = useState<string | null>(null);
 
@@ -238,7 +238,12 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   // Keep systemTheme reactive to OS prefers-color-scheme changes
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    let mq: MediaQueryList;
+    try {
+      mq = window.matchMedia('(prefers-color-scheme: dark)');
+    } catch {
+      return; // Keep the light fallback when browser preferences are unavailable.
+    }
     const handler = (e: MediaQueryListEvent) => {
       const nextSys = e.matches ? 'dark' : 'light';
       setSystemTheme(nextSys);

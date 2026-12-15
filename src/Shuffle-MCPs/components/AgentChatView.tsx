@@ -418,13 +418,18 @@ const ApprovalCard: React.FC<{ decision: ChatDecision; label: string; busy: bool
 
 const runNodeLabel: Record<string, string> = { done: 'Done', failed: 'Failed', skipped: 'Skipped', running: 'Running', waiting: 'Waiting', 'not run': 'Not run' };
 
-/** A workflow run the agent started, read from the execution itself. */
-const RunCard: React.FC<{
+/** A workflow run the agent started, read from the execution itself: one row, expanded on click. */
+const RunRow: React.FC<{
   run: ChatWorkflowRun;
+  /** Run number within the group; empty when the group has a single run */
+  number?: number;
+  /** A line above it, when it isn't the first row */
+  divider?: boolean;
   onOpen?: () => void;
   resolveUrl: (path: string) => string;
   resolveHeaders: () => Record<string, string>;
-}> = ({ run, onOpen, resolveUrl, resolveHeaders }) => {
+}> = ({ run, number, divider, onOpen, resolveUrl, resolveHeaders }) => {
+  const [expanded, setExpanded] = useState(false);
   const [execution, setExecution] = useState<BackendJson>(null);
   const [failedToLoad, setFailedToLoad] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -468,18 +473,40 @@ const RunCard: React.FC<{
   const waitingOn = nodes.find((node) => node.status === 'waiting' || node.status === 'running');
   const idle = execution && !done ? getRunIdleSeconds(execution, now) : 0;
   const elapsed = toSeconds(execution?.completed_at || now) - toSeconds(execution?.started_at);
-  const heading = !execution ? 'Workflow run'
-    : runStatus === 'FINISHED' ? `Workflow run finished${elapsed > 0 ? ` in ${formatDuration(elapsed)}` : ''}`
-    : done ? `Workflow run ${runStatus === 'ABORTED' ? 'aborted' : 'failed'}`
-    : `Workflow running${elapsed > 0 ? ` for ${formatDuration(elapsed)}` : ''}`;
+  const failedCount = nodes.filter((node) => node.status === 'failed').length;
+  const status = !execution ? (failedToLoad ? 'Could not load' : 'Loading')
+    : runStatus === 'FINISHED' ? 'Finished'
+    : done ? (runStatus === 'ABORTED' ? 'Aborted' : 'Failed')
+    : 'Running';
+  const summary = [
+    number ? `Run ${number}` : 'Workflow run',
+    status,
+    execution && elapsed > 0 ? formatDuration(elapsed) : '',
+    idle > RUN_STUCK_SECONDS ? 'may be stuck' : '',
+  ].filter(Boolean).join(' · ');
+  const statusFailed = runStatus === 'FAILURE' || runStatus === 'ABORTED';
 
   return (
-    <Box sx={{ my: 1, p: 1.5, border: '1px solid hsl(var(--border))', borderRadius: '12px', bgcolor: 'hsl(var(--card, var(--background)))', ...enterSx }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <Typography sx={{ ...textSx, flex: 1, fontWeight: 600 }}>{heading}</Typography>
+    <Box sx={{ borderTop: divider ? '1px solid hsl(var(--border))' : 'none' }}>
+      <ButtonBase
+        onClick={() => setExpanded((value) => !value)}
+        aria-expanded={expanded}
+        sx={{
+          display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 1, width: '100%', px: 1.5, py: 1, textAlign: 'left',
+          '&:hover .run-toggle, &.Mui-focusVisible .run-toggle': { opacity: 1 },
+        }}
+      >
+        <Typography sx={{ ...textSx, flex: 1, minWidth: 0, color: statusFailed ? 'hsl(var(--destructive))' : undefined }}>
+          {summary}
+          {failedCount > 0 && <Box component="span" sx={{ color: 'hsl(var(--destructive))' }}>{` · ${failedCount} failed`}</Box>}
+        </Typography>
         {!done && execution && <CircularProgress size={11} sx={{ color: 'hsl(var(--muted-foreground))' }} />}
-      </Box>
-      {!execution && <Typography sx={{ ...mutedSx, mt: 0.5 }}>{failedToLoad ? 'Could not load this run.' : 'Loading the run...'}</Typography>}
+        <Box component="span" className="run-toggle" sx={{ ...mutedSx, flexShrink: 0, opacity: 0.6, transition: 'opacity 120ms' }}>
+          {expanded ? 'Hide' : 'Show'}
+        </Box>
+      </ButtonBase>
+      <Collapse in={expanded} timeout={220} unmountOnExit>
+      <Box sx={{ px: 1.5, pb: 1.25 }}>
       {nodes.map((node) => (
         <Box key={node.id} sx={{ mt: 0.5 }}>
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'baseline' }}>
@@ -503,6 +530,37 @@ const RunCard: React.FC<{
       {onOpen && (
         <Button size="small" disableRipple onClick={onOpen} sx={{ ...linkButtonSx, mt: 0.75 }}>Open in debug view</Button>
       )}
+      </Box>
+      </Collapse>
+    </Box>
+  );
+};
+
+/** Every workflow run of one step group, newest first, as one list of rows. */
+const RunList: React.FC<{
+  runs: ChatWorkflowRun[];
+  /** Opens a run in the debug view; undefined for runs that can't be opened here */
+  getOpenRun: (run: ChatWorkflowRun) => (() => void) | undefined;
+  resolveUrl: (path: string) => string;
+  resolveHeaders: () => Record<string, string>;
+}> = ({ runs, getOpenRun, resolveUrl, resolveHeaders }) => {
+  if (runs.length === 0) return null;
+  const newestFirst = [...runs].reverse();
+
+  return (
+    <Box sx={{ my: 1, border: '1px solid hsl(var(--border))', borderRadius: '12px', bgcolor: 'hsl(var(--card, var(--background)))', overflow: 'hidden', ...enterSx }}>
+      {runs.length > 1 && <Typography sx={{ ...mutedSx, px: 1.5, pt: 1 }}>Workflow runs ({runs.length})</Typography>}
+      {newestFirst.map((run, index) => (
+        <RunRow
+          key={run.executionId}
+          run={run}
+          number={runs.length > 1 ? runs.length - index : undefined}
+          divider={index > 0}
+          onOpen={getOpenRun(run)}
+          resolveUrl={resolveUrl}
+          resolveHeaders={resolveHeaders}
+        />
+      ))}
     </Box>
   );
 };
@@ -860,7 +918,17 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   const focusNode = (nodeId?: string) => {
     if (!nodeId || !workflowId) return;
     const detail: AgentFocusNodeDetail = { workflowId, nodeId };
-    window.dispatchEvent(new CustomEvent(AGENT_FOCUS_NODE_EVENT, { detail }));
+    // An editor showing this workflow cancels the event and focuses the node itself. With none
+    // (the agents page), open the workflow in a new tab with this chat and the node focused.
+    const handled = !window.dispatchEvent(new CustomEvent(AGENT_FOCUS_NODE_EVENT, { detail, cancelable: true }));
+    if (handled) return;
+    const authorization = execution?.authorization || '';
+    const search = new URLSearchParams({
+      agent_node: nodeId,
+      ...(executionId ? { agent_execution_id: executionId } : {}),
+      ...(executionId && authorization ? { agent_authorization: authorization } : {}),
+    });
+    window.open(`/workflows/${workflowId}?${search.toString()}`, '_blank', 'noopener');
   };
 
   const connect = (app: { id: string; name: string; url?: string }) => {
@@ -1086,15 +1154,12 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
           </Box>
         </Collapse>
       </Box>
-      {groupRuns.map((run) => (
-        <RunCard
-          key={run.executionId}
-          run={run}
-          onOpen={propWorkflowId && (!run.workflowId || run.workflowId === propWorkflowId) ? () => openRun(run) : undefined}
-          resolveUrl={resolveUrl}
-          resolveHeaders={resolveHeaders}
-        />
-      ))}
+      <RunList
+        runs={groupRuns}
+        getOpenRun={(run) => (propWorkflowId && (!run.workflowId || run.workflowId === propWorkflowId) ? () => openRun(run) : undefined)}
+        resolveUrl={resolveUrl}
+        resolveHeaders={resolveHeaders}
+      />
       </React.Fragment>
     );
   };

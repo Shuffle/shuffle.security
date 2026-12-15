@@ -12,12 +12,14 @@ import { searchResultPresentation } from '@/Shuffle-Core/lib/searchResultPresent
 import { searchResultIcon } from '@/Shuffle-Core/lib/searchResultIcon';
 import { navigateToShuffleCore } from '@/Shuffle-Core/lib/authHandoff';
 import { isLocalSearchPath } from '@/lib/localSearchPaths';
+import { docsSearchHref } from '@/lib/docsSearch';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import { useAppDetail } from '@/Shuffle-Core/AppDetailContext';
 import UsecaseAlluvialDiagram, { type UsecaseAlluvialDiagramProps } from '@/Shuffle-Core/views/UsecaseAlluvialDiagram';
 import { UsecaseDrawer } from '@/components/lazy/drawers';
 import { API_CONFIG } from '@/Shuffle-Core/api';
+import { openSupportEscalation } from '@/Shuffle-MCPs/supportEscalation';
 
 const docsRoute = getRouteApi('/docs/');
 
@@ -246,6 +248,25 @@ export default function DocsIndexPage() {
                 <Typography sx={{ fontSize: 14, color: 'text.secondary', mb: 3 }}>
                   {searching ? 'Searching across Shuffle…' : searchError ? 'Some search sources could not be loaded. Available results are shown below.' : `${results.length} results`}
                 </Typography>
+                {!isAuthenticated && (
+                  <Box role="group" aria-label="Signed-out search actions" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}>
+                    <Button
+                      variant="outlined"
+                      onClick={() => openSupportEscalation({ userdata: userInfo, initialQuestion: query.trim(), entityTitle: 'Documentation search' })}
+                      sx={{ height: 36, textTransform: 'none', whiteSpace: 'nowrap' }}
+                    >
+                      Talk to support
+                    </Button>
+                    <Button
+                      component={Link}
+                      to={`/login?view=${encodeURIComponent(docsSearchHref(query))}`}
+                      variant="contained"
+                      sx={{ height: 36, textTransform: 'none', whiteSpace: 'nowrap' }}
+                    >
+                      Log in to use agent
+                    </Button>
+                  </Box>
+                )}
                 {results.map((item, index) => (
                   <Box key={`${item.kind}:${item.href}`} sx={{ mb: 3 }}>
                     {/* A divider marks where one type of result ends and the next begins. */}

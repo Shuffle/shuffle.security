@@ -16,12 +16,11 @@ import { useIdleReady } from '@/components/lazy/useIdleReady';
 export interface SidebarSearchDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialQuery?: string;
 }
 
 const SidebarSearchDialogImpl = lazy(() => import('./SidebarSearchDialogImpl'));
 
-export const SidebarSearchDialog = ({ open, onOpenChange, initialQuery }: SidebarSearchDialogProps) => {
+export const SidebarSearchDialog = ({ open, onOpenChange }: SidebarSearchDialogProps) => {
   const [implMounted, setImplMounted] = useState(false);
   const ready = useIdleReady(open);
 
@@ -48,7 +47,7 @@ export const SidebarSearchDialog = ({ open, onOpenChange, initialQuery }: Sideba
 
   return (
     <Suspense fallback={null}>
-      <SidebarSearchDialogImpl open={open} onOpenChange={onOpenChange} onMounted={handleMounted} initialQuery={initialQuery} />
+      <SidebarSearchDialogImpl open={open} onOpenChange={onOpenChange} onMounted={handleMounted} />
     </Suspense>
   );
 };

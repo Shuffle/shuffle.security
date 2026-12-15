@@ -11,12 +11,15 @@ import { useLocation, useNavigate } from '@/lib/router-compat';
 import {
   AskAiWidget,
   API_CONFIG,
+  getActivePageEntityName,
   isAgentRoute,
+  resolveAgentContext,
   type AgentRunDrawerTab,
   type AgentUIProps,
 } from '@/Shuffle-MCPs';
 import PermissionsPanel from '@/components/agent/PermissionsPanel';
-import { LocalLLMConfig, SEARCH_OPEN_EVENT } from '@/Shuffle-Core';
+import { LocalLLMConfig } from '@/Shuffle-Core';
+import { toast } from '@/lib/toast';
 import { AppDetailDrawer, AppSearchDrawer } from '@/components/lazy/drawers';
 import { useTheme } from '@/context/ThemeContext';
 import {
@@ -35,11 +38,9 @@ export interface GlobalAgentDrawerProps {
   sideshift?: boolean;
   /** Called once the drawer and its listeners are mounted (used by the loader to replay an early open request). */
   onReady?: () => void;
-  /** Opens the host-owned public search with optional selected text. */
-  onOpenPublicSearch?: (query: string) => void;
 }
 
-const GlobalAgentDrawer = ({ sideshift, onReady, onOpenPublicSearch }: GlobalAgentDrawerProps = {}) => {
+const GlobalAgentDrawer = ({ sideshift, onReady }: GlobalAgentDrawerProps = {}) => {
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
@@ -81,13 +82,18 @@ const GlobalAgentDrawer = ({ sideshift, onReady, onOpenPublicSearch }: GlobalAge
   const { isAuthenticated, userInfo } = useAuth();
   const openPublicSearch = useCallback(() => {
     const selectedText = getActiveDocSelectedText()?.trim() || '';
-    if (onOpenPublicSearch) onOpenPublicSearch(selectedText);
-    else window.dispatchEvent(new CustomEvent(SEARCH_OPEN_EVENT, { detail: { query: selectedText } }));
+    const entityName = getActivePageEntityName()?.trim() || '';
+    const context = resolveAgentContext(location.pathname, location.search);
+    const askLabel = context.buttonLabelFn?.(entityName) || context.buttonLabel || '';
+    const pageSubject = askLabel.replace(/^Ask(?: about)?\s+/i, '').trim();
+    const query = selectedText || entityName || pageSubject;
+    toast.info('Unauthenticated Agent use coming soon');
+    void navigate(`/search?q=${encodeURIComponent(query)}`);
     setOpen(false);
     try {
       localStorage.setItem('shuffle_agent_drawer_open', 'false');
     } catch { /* ignore */ }
-  }, [onOpenPublicSearch]);
+  }, [location.pathname, location.search, navigate]);
   // Pass the already-resolved theme ('light' | 'dark') rather than 'system'.
   // The MCP library's 'auto' mode re-detects via DOM ancestors and can pick
   // up an unrelated scope, which made the Choose LLM drawer render light.
@@ -112,7 +118,7 @@ const GlobalAgentDrawer = ({ sideshift, onReady, onOpenPublicSearch }: GlobalAge
       const detail = (e as CustomEvent<AgentDrawerOpenDetail>).detail;
       // AskAiWidget observes this same event and routes signed-out opens to
       // public search through onOpenChange. Handling it here as well would
-      // open search twice and erase its selected-text query.
+      // trigger the handoff twice.
       if (!isAuthenticated) return;
       const nextTab = (detail?.tab ?? 'run') as AgentRunDrawerTab;
       if (detail?.defaultInput !== undefined) {

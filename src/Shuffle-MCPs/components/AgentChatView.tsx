@@ -135,6 +135,8 @@ export interface AgentChatViewProps {
   isRunning: boolean;
   /** True while a request to start or answer is in flight. */
   busy: boolean;
+  /** An earlier run is being fetched; show a loader instead of an empty thread. */
+  loadingRun?: boolean;
   /** Live-update warning from AgentUI's poller, if any. */
   pollWarning?: string | null;
   error?: string | null;
@@ -570,6 +572,7 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
   agentData,
   isRunning,
   busy,
+  loadingRun = false,
   pollWarning,
   error,
   workflowId: propWorkflowId,
@@ -1642,6 +1645,13 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
             <Typography sx={{ ...mutedSx, mt: 0.5 }}>
               Ask questions or describe a change. Each step shows as the agent works, and it asks when it needs something from you.
             </Typography>
+          </Box>
+        )}
+
+        {loadingRun && thread.length === 0 && (
+          <Box sx={{ my: 'auto', py: 3, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, ...enterSx }}>
+            <CircularProgress size={16} sx={{ color: 'hsl(var(--muted-foreground))' }} />
+            <Box component="span" sx={{ ...mutedSx, ...shimmerSx }}>Loading chat</Box>
           </Box>
         )}
 

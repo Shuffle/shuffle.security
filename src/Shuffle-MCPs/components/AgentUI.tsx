@@ -3402,6 +3402,8 @@ const AgentUI: React.FC<AgentUIProps> = ({
   // Non-blocking warning shown when polling fails while we already have data.
   // Cleared as soon as a poll succeeds again.
   const [pollWarning, setPollWarning] = useState<string | null>(null);
+  /** Execution id whose first payload is still being fetched (drives the chat loader). */
+  const [loadingRunId, setLoadingRunId] = useState<string | null>(null);
   // True once at least one successful execution payload has been rendered, so
   // later transient poll failures do not replace good data with an error.
   const hasExecutionDataRef = useRef(false);
@@ -4244,6 +4246,7 @@ const AgentUI: React.FC<AgentUIProps> = ({
     // authorization token. The streams API accepts the execution id itself
     // when the session is authenticated, so fall back to that.
     const auth = authorization || executionId;
+    if (loadedExecutionIdRef.current !== executionId) setLoadingRunId(executionId);
     try {
       const resp = await fetch(resolveUrl('/api/v1/streams/results'), {
         method: 'POST',
@@ -4360,6 +4363,8 @@ const AgentUI: React.FC<AgentUIProps> = ({
       // long-running execution. Only surface them when nothing loaded yet.
       if (!hasExecutionDataRef.current) setError(err instanceof Error ? err.message : 'Network error.');
       else setPollWarning(`Live updates are failing (${err instanceof Error ? err.message : 'network error'}). Showing the last known state.`);
+    } finally {
+      setLoadingRunId((id) => (id === executionId ? null : id));
     }
   }, []);
 
@@ -8229,6 +8234,7 @@ const AgentUI: React.FC<AgentUIProps> = ({
             agentData={agentData}
             isRunning={runIsActive || optimisticRunning}
             busy={agentRequestLoading}
+            loadingRun={!!execution?.execution_id && loadingRunId === execution.execution_id}
             pollWarning={pollWarning}
             error={error}
             workflowId={resolvedWorkflowId}

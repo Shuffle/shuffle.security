@@ -2,6 +2,7 @@ import { incidentsListPath, normalizeDatastoreList } from '@/Shuffle-Core/datast
 import { readTenantStamp, isTenantGhost, type TenantStamp } from '@/utils/tenantAuthority';
 import { ListPaginationBar, ListLoadMoreButton } from '@/components/common/ListPagination';
 import { usePersistentListPage } from '@/components/common/usePersistentListPage';
+import { subOrgFetchTargets } from '@/utils/subOrgFetchTargets';
 import { ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Search as SearchIcon, X as CloseIcon, Plus as AddIcon, RefreshCw as RefreshIcon, Play as PlayArrowIcon, Rocket as RocketLaunchIcon, EyeOff as VisibilityOffIcon, AlertTriangle as WarningAmberIcon, Download as DownloadIcon, Calendar as CalendarTodayIcon, MoreVertical as MoreVerticalIcon, Users as UsersIcon } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback, useRef, useSyncExternalStore, useDeferredValue } from 'react';
 import { useSearchParams, useNavigate } from '@/lib/router-compat';
@@ -920,14 +921,67 @@ const IncidentsPage = () => {
   // Fetch incidents from all sub-orgs in parallel
   // Only fetch child orgs when we ARE a parent. Don't fetch parent org incidents
   // when we're in a child org — the parent API returns child incidents too, causing duplicates.
-  const fetchSubOrgIncidents = useCallback(async () => {
+  // Sub-tenant answers are collected here and applied together, so the list
+  // redraws a few times while tenants load instead of once per tenant.
+  const subOrgPendingRef = useRef<{
+    inFlight: Set<string>;
+    results: Array<{ orgId: string; orgName: string; orgImage?: string; items: typeof datastoreItems | null }>;
+    timer: ReturnType<typeof setTimeout> | null;
+  }>({ inFlight: new Set(), results: [], timer: null });
+
+  const flushSubOrgResults = useCallback(() => {
+    const pending = subOrgPendingRef.current;
+    if (pending.timer) { clearTimeout(pending.timer); pending.timer = null; }
+    const results = pending.results;
+    if (results.length === 0) return;
+    pending.results = [];
+    setSubOrgItems(prev => {
+      const next = new Map(prev);
+      for (const r of results) {
+        if (r.items) next.set(r.orgId, { orgName: r.orgName, orgImage: r.orgImage, items: r.items });
+        // A failed tenant keeps whatever it showed before.
+        else if (!next.has(r.orgId)) next.set(r.orgId, { orgName: r.orgName, orgImage: r.orgImage, items: [] });
+      }
+      return next;
+    });
+    setSubOrgFailed(prev => {
+      const next = new Set(prev);
+      for (const r of results) { if (r.items) next.delete(r.orgId); else next.add(r.orgId); }
+      return next;
+    });
+    setSubOrgLoading(prev => {
+      const next = new Set(prev);
+      for (const r of results) next.delete(r.orgId);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => () => {
+    const pending = subOrgPendingRef.current;
+    if (pending.timer) clearTimeout(pending.timer);
+  }, []);
+
+  // `onlyIds` limits the load to those sub-tenants (Retry passes the failed ones).
+  const fetchSubOrgIncidents = useCallback(async (onlyIds?: Iterable<string>) => {
     // Only fetch sub-orgs (children), never the parent org
-    const orgsToFetch = subOrgs.filter(o => o.id !== currentOrgId);
+    const orgsToFetch = subOrgFetchTargets(subOrgs, currentOrgId, onlyIds);
     if (orgsToFetch.length === 0) return;
 
-    const loadingIds = new Set(orgsToFetch.map(o => o.id));
-    setSubOrgLoading(loadingIds);
-    setSubOrgFailed(new Set());
+    const pending = subOrgPendingRef.current;
+    orgsToFetch.forEach(o => pending.inFlight.add(o.id));
+    setSubOrgLoading(prev => {
+      const next = new Set(onlyIds ? prev : []);
+      orgsToFetch.forEach(o => next.add(o.id));
+      return next;
+    });
+    if (!onlyIds) setSubOrgFailed(new Set());
+
+    const settle = (org: typeof orgsToFetch[number], items: typeof datastoreItems | null) => {
+      pending.inFlight.delete(org.id);
+      pending.results.push({ orgId: org.id, orgName: org.name, orgImage: org.image, items });
+      if (pending.inFlight.size === 0) flushSubOrgResults();
+      else if (!pending.timer) pending.timer = setTimeout(flushSubOrgResults, 1500);
+    };
 
     // Fetch each org independently so results stream in as they complete
     orgsToFetch.forEach(async (org) => {
@@ -954,27 +1008,12 @@ const IncidentsPage = () => {
         const data = await response.json();
         const rawItems = normalizeDatastoreList(data, DATASTORE_CATEGORIES.INCIDENTS, org.id).keys as any[];
         const items = rawItems.filter((i: any) => !i?.category || i.category === DATASTORE_CATEGORIES.INCIDENTS || i.category === 'shuffle-security_incidents');
-        setSubOrgItems(prev => {
-          const next = new Map(prev);
-          next.set(org.id, { orgName: org.name, orgImage: org.image, items });
-          return next;
-        });
+        settle(org, items);
       } catch {
-        setSubOrgFailed(prev => new Set(prev).add(org.id));
-        setSubOrgItems(prev => {
-          const next = new Map(prev);
-          next.set(org.id, { orgName: org.name, orgImage: org.image, items: [] });
-          return next;
-        });
-      } finally {
-        setSubOrgLoading(prev => {
-          const next = new Set(prev);
-          next.delete(org.id);
-          return next;
-        });
+        settle(org, null);
       }
     });
-  }, [subOrgs, parentOrg, currentOrgId]);
+  }, [subOrgs, parentOrg, currentOrgId, flushSubOrgResults]);
 
   // Fetch other org incidents when multi-tenant view is available
   useEffect(() => {
@@ -1952,6 +1991,17 @@ const IncidentsPage = () => {
     hasFetched,
     hasMore,
   });
+
+  // The page selector appears once every tenant has answered, or after 10
+  // seconds, and then stays: it must not blink while tenants stream in.
+  const [paginationReady, setPaginationReady] = useState(false);
+  const listSettled = hasFetched && !isLoading && subOrgLoading.size === 0;
+  useEffect(() => {
+    if (paginationReady) return;
+    if (listSettled) { setPaginationReady(true); return; }
+    const timer = setTimeout(() => setPaginationReady(true), 10000);
+    return () => clearTimeout(timer);
+  }, [paginationReady, listSettled]);
 
   // Determine if all selected incidents are already resolved
   const selectedIncidentsList = useMemo(() => incidents.filter(i => selectedIds.has(i.id)), [incidents, selectedIds]);
@@ -2994,7 +3044,7 @@ const IncidentsPage = () => {
               variant="outlined"
               size="small"
               startIcon={<RefreshIcon size={15} />}
-              onClick={() => { fetchItems(); fetchSubOrgIncidents(); }}
+              onClick={() => { fetchItems(); if (subOrgFailed.size > 0) fetchSubOrgIncidents(Array.from(subOrgFailed)); }}
               sx={{
                 height: 36,
                 px: 2.25,
@@ -3448,8 +3498,9 @@ const IncidentsPage = () => {
             disabled={isLoading || subOrgLoading.size > 0}
             startIcon={<RefreshIcon size={13} />}
             onClick={() => {
-              fetchItems();
-              fetchSubOrgIncidents();
+              // Retry only what failed; tenants that loaded stay as they are.
+              if (error) fetchItems();
+              if (subOrgFailed.size > 0) fetchSubOrgIncidents(Array.from(subOrgFailed));
             }}
             sx={{
               height: 28,
@@ -4263,7 +4314,7 @@ const IncidentsPage = () => {
         </DialogContent>
       </Dialog>
       {/* Fixed bottom pagination (shared with /vulnerabilities); hidden until the first load finishes */}
-      {hasFetched && !isLoading && <ListPaginationBar
+      {hasFetched && !isLoading && paginationReady && <ListPaginationBar
         {...paginationBarProps}
         hasMore={hasMore}
         isLoading={isLoading}

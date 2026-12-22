@@ -3459,7 +3459,8 @@ const IncidentsPage = () => {
       </Box>
 
       {/* Partial failure banner when some or cached incidents are available */}
-      {(error || subOrgFailed.size > 0) && (
+      {/* Sub-tenant failures are shown to support users only. */}
+      {(error || (isSupport && subOrgFailed.size > 0)) && (
         <Box
           sx={{
             mb: 2,
@@ -3486,11 +3487,11 @@ const IncidentsPage = () => {
               wordBreak: 'break-word',
             }}
           >
-            {error && subOrgFailed.size > 0
-              ? `Primary tenant and ${subOrgFailed.size} sub-tenant${subOrgFailed.size === 1 ? '' : 's'} failed to load (${error}). Showing available incidents.`
+            {error && isSupport && subOrgFailed.size > 0
+              ? `Primary tenant and ${subOrgFailed.size} sub-tenant${subOrgFailed.size === 1 ? '' : 's'} failed to load (${error}). Showing available incidents. (support)`
               : error
                 ? `Primary tenant failed to load (${error}). Showing available incidents.`
-                : `${subOrgFailed.size} sub-tenant${subOrgFailed.size === 1 ? '' : 's'} failed to load. Showing available incidents.`}
+                : `${subOrgFailed.size} sub-tenant${subOrgFailed.size === 1 ? '' : 's'} failed to load. Showing available incidents. (support)`}
           </Typography>
           <Button
             variant="outlined"

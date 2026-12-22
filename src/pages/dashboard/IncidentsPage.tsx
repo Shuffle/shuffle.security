@@ -877,7 +877,7 @@ const IncidentsPage = () => {
     if (!isSupport || !error) return [];
 
     const fallbackRequestUrl = currentOrgId
-      ? getApiUrl(incidentsListPath('top=50'))
+      ? getApiUrl(incidentsListPath(currentOrgId, 'top=50'))
       : 'Unknown';
 
     return [
@@ -936,8 +936,8 @@ const IncidentsPage = () => {
         const useRegionUrl = mappedRegionUrl && !isDevEnvironment();
         const baseUrl = useRegionUrl ? mappedRegionUrl!.replace(/\/+$/, '') : '';
         const url = baseUrl
-          ? `${baseUrl}${incidentsListPath('top=50')}`
-          : getApiUrl(incidentsListPath('top=50'));
+          ? `${baseUrl}${incidentsListPath(org.id, 'top=50')}`
+          : getApiUrl(incidentsListPath(org.id, 'top=50'));
         const response = await fetch(url, {
           method: 'GET',
           credentials: 'include',
@@ -948,10 +948,10 @@ const IncidentsPage = () => {
           },
         });
 
-        // 404 is how the incident address answers a tenant without incidents.
-        if (!response.ok && response.status !== 404) throw new Error(`HTTP ${response.status}`);
+        // Do not treat a missing list_cache endpoint as an empty tenant.
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-        const data = response.ok ? await response.json() : [];
+        const data = await response.json();
         const rawItems = normalizeDatastoreList(data, DATASTORE_CATEGORIES.INCIDENTS, org.id).keys as any[];
         const items = rawItems.filter((i: any) => !i?.category || i.category === DATASTORE_CATEGORIES.INCIDENTS || i.category === 'shuffle-security_incidents');
         setSubOrgItems(prev => {

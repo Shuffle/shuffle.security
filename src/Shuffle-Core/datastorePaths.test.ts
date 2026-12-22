@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { categoryOfReadPath, datastoreInfoPath, datastoreItemPath, datastoreListPath, isCategoryListPath, normalizeDatastoreItem, normalizeDatastoreList } from './datastorePaths';
+import { categoryOfReadPath, datastoreInfoPath, datastoreItemPath, datastoreListPath, incidentsListPath, listsFromCategoryPath, isCategoryListPath, normalizeDatastoreItem, normalizeDatastoreList } from './datastorePaths';
 
 describe('stored data read addresses', () => {
-  it('lists incidents at /api/v2/shuffle-security_incidents with the same query', () => {
-    expect(datastoreListPath('org-1', 'shuffle-security_incidents', 'top=100')).toBe('/api/v2/shuffle-security_incidents?top=100');
+  it('lists incidents through the shared list_cache address with pagination intact', () => {
+    expect(datastoreListPath('org-1', 'shuffle-security_incidents', 'top=50&cursor=abc%2Fdef')).toBe('/api/v1/orgs/org-1/list_cache?category=shuffle-security_incidents&top=50&cursor=abc%2Fdef');
+    expect(incidentsListPath('org-2', 'top=1')).toBe('/api/v1/orgs/org-2/list_cache?category=shuffle-security_incidents&top=1');
+    expect(listsFromCategoryPath('shuffle-security_incidents')).toBe(false);
+    expect(datastoreItemPath('shuffle-security_incidents', 'incident-1')).toBe('/api/v2/shuffle-security_incidents/incident-1');
   });
 
   it('lists every other category at /api/v2/{category} with the same query', () => {

@@ -2,7 +2,8 @@
  * Where stored data is read from. Every read in the app builds its address
  * here, so identical reads share one request and one cached answer.
  *
- *   list of a category   GET /api/v2/{category}?top=..&cursor=..
+ *   incident list        GET /api/v1/orgs/{org}/list_cache?category=shuffle-security_incidents
+ *   other category list  GET /api/v2/{category}?top=..&cursor=..
  *   one stored item      GET /api/v2/{category}/{key}
  *   list with its info   GET /api/v1/orgs/{org}/list_cache?category=..
  *
@@ -32,8 +33,8 @@ export const isIncidentsListPath = (pathname: string): boolean =>
   pathname.replace(/\/+$/, '').endsWith(INCIDENTS_LIST_PATH);
 
 /** `query` is the part after the question mark, for example `top=50`. */
-export const incidentsListPath = (query = ''): string =>
-  query ? `${INCIDENTS_LIST_PATH}?${query}` : INCIDENTS_LIST_PATH;
+export const incidentsListPath = (orgId: string, query = ''): string =>
+  datastoreListPath(orgId, INCIDENTS_CATEGORY, query);
 
 /** The older list address. It also returns keys, cursor, total and category settings. */
 export const datastoreInfoPath = (orgId: string, category: string, query = ''): string => {
@@ -44,14 +45,14 @@ export const datastoreInfoPath = (orgId: string, category: string, query = ''): 
   return params ? `${base}?${params}` : base;
 };
 
-/** True when the list of this category is read from /api/v2 without an organization ID. */
+/** Incidents use list_cache until the production category endpoint is available. */
 export const listsFromCategoryPath = (category: string | null | undefined): category is string =>
-  hasCategoryPath(category);
+  hasCategoryPath(category) && category !== INCIDENTS_CATEGORY;
 
-/** Address that lists a category. `orgId` is only used by the older address. */
+/** Address that lists a category. Incidents and reserved names use the org-scoped list_cache. */
 export const datastoreListPath = (orgId: string, category: string, query = ''): string => {
   if (!listsFromCategoryPath(category)) return datastoreInfoPath(orgId, category, query);
-  const base = category === INCIDENTS_CATEGORY ? INCIDENTS_LIST_PATH : `/api/v2/${encodeURIComponent(category)}`;
+  const base = `/api/v2/${encodeURIComponent(category)}`;
   return query ? `${base}?${query}` : base;
 };
 

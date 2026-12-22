@@ -393,13 +393,13 @@ const AuthPage = ({ mode }: AuthPageProps) => {
             const orgId = verifiedUserInfo?.active_org?.id;
             if (orgId) {
               const incRes = await shuffleFetch(
-                getApiUrl(incidentsListPath('top=1')),
+                getApiUrl(incidentsListPath(orgId, 'top=1')),
                 { method: 'GET', headers: { 'Content-Type': 'application/json', 'Org-Id': orgId } },
               );
 
-              // The incident address answers with a bare list, and 404 when empty.
-              if (incRes.ok || incRes.status === 404) {
-                const incData = incRes.ok ? await incRes.json() : [];
+              // list_cache returns stored items in keys.
+              if (incRes.ok) {
+                const incData = await incRes.json();
                 const items = Array.isArray(incData) ? incData : (incData?.keys || incData?.list || incData?.items || []);
                 if (!Array.isArray(items) || items.length === 0) {
                   destination = '/dashboard';

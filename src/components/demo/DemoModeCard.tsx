@@ -27,7 +27,7 @@ export const useIncidentCount = (orgId: string | null | undefined) => {
     queryFn: async () => {
       try {
         const res = await fetch(
-          getApiUrl(incidentsListPath('top=50')),
+          getApiUrl(incidentsListPath(orgId!, 'top=50')),
           { credentials: 'include', headers: { ...getAuthHeader() } },
         );
         if (!res.ok) return 0;

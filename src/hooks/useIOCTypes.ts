@@ -162,6 +162,7 @@ export const DEFAULT_IOC_TYPES: IOCType[] = [
   { name: 'bitcoin_address', regex: '^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$', description: 'Bitcoin wallet address', category: 'other' },
   { name: 'ethereum_address', regex: '^0x[a-fA-F0-9]{40}$', description: 'Ethereum wallet address', category: 'other' },
   { name: 'monero_address', regex: '^4[0-9AB][1-9A-HJ-NP-Za-km-z]{93}$', description: 'Monero wallet address', category: 'other' },
+  { name: 'nano_address', regex: '^(?:nano|xrb)_[13][13-9a-km-uw-z]{59}$', description: 'Nano (XNO) wallet address', category: 'other' },
   { name: 'other', description: 'Other indicator type', category: 'other' },
 ];
 

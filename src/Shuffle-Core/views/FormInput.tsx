@@ -1104,7 +1104,12 @@ const FormInput = (defaultprops: any) => {
         setExecutionRunning(false);
         setDisableButtons(true);
       } else if (normalizedStatus === "WAITING") {
-        stop();
+        // Right after an answer the run can still say WAITING although no step is: keep polling
+        if (responseJson?.results?.some((result) => result?.status === "WAITING")) {
+          stop();
+        } else {
+          start();
+        }
         setExecutionRunning(false);
         setDisableButtons(false);
       } else if (normalizedStatus === "FINISHED" || normalizedStatus === "SUCCESS") {
@@ -1240,6 +1245,8 @@ const FormInput = (defaultprops: any) => {
 			} else {
 				const currentStatus = (responseJson?.status || "").toUpperCase()
 				if (currentStatus === "EXECUTING" || currentStatus === "RUNNING") {
+					// A late reply can land after polling stopped: keep polling while the loader shows
+					start()
 					setExecutionRunning(true)
 					setDisableButtons(true)
 				} else if (currentStatus === "FINISHED" || currentStatus === "SUCCESS" || currentStatus === "ABORTED" || currentStatus === "STOPPED" || currentStatus === "FAILURE") {
